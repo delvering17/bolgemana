@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: bolgemana-collector
+
+  datasource:
+    url: jdbc:mysql://localhost:13306/bolgemana?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    username: ${DB_USERNAME:bolgemana}
+    password: ${DB_PASSWORD:bolgemana}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+    show-sql: true
+
+  flyway:
+    enabled: false
+
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY:dummy-key}
+      chat:
+        options:
+          model: ${OPENAI_MODEL:gpt-4o-mini}

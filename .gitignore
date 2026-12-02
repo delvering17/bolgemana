@@ -1,0 +1,20 @@
+# macOS / OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Secrets & local overrides
+.env
+.env.*
+**/application-local.yml
+**/application-local.yaml
+**/application-secret.yml
+**/application-secret.yaml
+
+# Frontend (future)
+frontend/node_modules/
+frontend/dist/
