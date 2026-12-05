@@ -51,11 +51,35 @@ public class Tool {
         return tool;
     }
 
+    public void setActive() {
+        this.active = true;
+    }
+
+    public void setInactive() {
+        this.active = false;
+    }
+
     public Long getId() {
         return id;
     }
 
+    public String getDisplayName() {
+        return displayName;
+    }
+
     public SourceType getSourceType() {
         return sourceType;
+    }
+
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
+    public String getEtag() {
+        return etag;
+    }
+
+    public void updateEtag(String newEtag) {
+        this.etag = newEtag;
     }
 }

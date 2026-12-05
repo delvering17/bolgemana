@@ -24,5 +24,9 @@ spring:
     openai:
       api-key: ${OPENAI_API_KEY:dummy-key}
       chat:
-        options:
-          model: ${OPENAI_MODEL:gpt-4o-mini}
+#        model:
+
+  http:
+    clients:
+      connect-timeout: 5s
+      read-timeout: 10s

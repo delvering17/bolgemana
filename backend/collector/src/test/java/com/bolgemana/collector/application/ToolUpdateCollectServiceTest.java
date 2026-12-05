@@ -1,23 +1,30 @@
 package com.bolgemana.collector.application;
 
-import com.bolgemana.collector.application.collector.GithubReleaseCollector;
 import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
-import com.bolgemana.collector.application.collector.dto.UpdateCollectResult;
+import com.bolgemana.collector.infrastructure.GithubReleaseClient;
+import com.bolgemana.collector.infrastructure.dto.GithubReleaseResponse;
+import com.bolgemana.collector.support.fixture.GithubReleaseResponseFixture;
+import com.bolgemana.collector.support.fixture.ToolFixture;
 import com.bolgemana.domain.*;
-import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.given;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -33,56 +40,118 @@ class ToolUpdateCollectServiceTest {
     private RawUpdateRepository rawUpdateRepository;
 
     @MockitoBean
-    private GithubReleaseCollector githubReleaseCollector;
+    private GithubReleaseClient githubReleaseClient;
 
     @BeforeEach
     void setUp() {
         toolRepository.deleteAllInBatch();
-        toolRepository.save(createTool());
         rawUpdateRepository.deleteAllInBatch();
     }
 
-    @Test
-    @DisplayName("활성화된 툴만 조회하여 업데이트를 수집 후 저장한다")
-    void collect() {
-        UpdateCollectResult updateCollectResult = createUpdateCollectResult();
-        given(githubReleaseCollector.support(any(Tool.class))).willReturn(true);
-        given(githubReleaseCollector.execute()).willReturn(updateCollectResult);
+    @Nested
+    class Collect {
+        @Test
+        @DisplayName("활성화된 툴만 조회하여 업데이트를 수집 후 저장하고 Etag를 수정한다")
+        void collect() {
+            // given
+            Tool activeTool = ToolFixture.of("codex", "코덱스");
+            toolRepository.save(activeTool);
+            Tool inactiveTool = ToolFixture.inactiveTool("antigravity", "안티그래비티");
+            inactiveTool.setInactive();
+            toolRepository.save(inactiveTool);
 
-        toolUpdateCollectService.collect();
+            CollectedUpdate existedUpdate = GithubReleaseResponseFixture.official(123L, "New Update").toCollectedUpdate();
+            rawUpdateRepository.save(existedUpdate.toRawUpdate(activeTool.getId(), LocalDateTime.now()));
 
-        List<RawUpdate> rawUpdateList = rawUpdateRepository.findAll();
+            var githubReleaseFixture = GithubReleaseResponseFixture.official();
+            ResponseEntity<List<GithubReleaseResponse>> responseEntity = ResponseEntity.ok()
+                    .header(HttpHeaders.ETAG, "W/\"etag-1234\"")
+                    .body(List.of(githubReleaseFixture));
+            given(githubReleaseClient.getReleases(any(URI.class), nullable(String.class))).willReturn(responseEntity);
 
-        CollectedUpdate expectedUpdate = updateCollectResult.collectedUpdateList().getFirst();
-        Assertions.assertThat(rawUpdateList)
-                .hasSize(updateCollectResult.collectedUpdateList().size())
-                .extracting(
-                        RawUpdate::getExternalId,
-                        RawUpdate::getRawTitle,
-                        RawUpdate::getRawBody,
-                        RawUpdate::getSummarizeStatus
-                )
-                .containsExactly(
-                        tuple(expectedUpdate.externalId(), expectedUpdate.title(), expectedUpdate.body(), SummarizeStatus.PENDING)
-                );
-    }
+            // when
+            toolUpdateCollectService.collect();
 
-    private Tool createTool() {
-        return Tool.create(
-                "CODEX",
-                "코덱스",
-                SourceType.GITHUB_RELEASES,
-                "https://api.github.com/repos/openai/codex/releases",
-                LocalDateTime.now()
-        );
-    }
+            // then
+            List<RawUpdate> rawUpdateList = rawUpdateRepository.findAll();
+            CollectedUpdate collectedUpdate = githubReleaseFixture.toCollectedUpdate();
 
-    private static UpdateCollectResult createUpdateCollectResult() {
-        return UpdateCollectResult.of("asdf", List.of(createCollectedUpdate()));
-    }
+            assertThat(rawUpdateList)
+                    .hasSize(2)
+                    .extracting(
+                            RawUpdate::getExternalId,
+                            RawUpdate::getRawTitle,
+                            RawUpdate::getRawBody,
+                            RawUpdate::getSummarizeStatus
+                    )
+                    .containsExactly(
+                            tuple(existedUpdate.externalId(), existedUpdate.title(), existedUpdate.body(), SummarizeStatus.PENDING),
+                            tuple(collectedUpdate.externalId(), collectedUpdate.title(), collectedUpdate.body(), SummarizeStatus.PENDING)
+                    );
 
-    private static CollectedUpdate createCollectedUpdate() {
-        return CollectedUpdate.of(UUID.randomUUID().toString(), "업데이트!", "업데이트 되었습니다.", "https://www.abc.com", LocalDateTime.now());
+            Tool tool = toolRepository.findById(activeTool.getId()).orElseThrow();
+            assertThat(tool.getEtag()).isNotEqualTo(activeTool.getEtag());
+            assertThat(tool.getEtag()).isEqualTo(responseEntity.getHeaders().getETag());
+        }
+        @Test
+        @DisplayName("업데이트가 수정되지 않았으면 아무것도 저장하지 않는다")
+        void notModifiedThenNothingSaved() {
+            // given
+            Tool tool = ToolFixture.of("codex", "코덱스");
+            toolRepository.save(tool);
+
+            ResponseEntity<List<GithubReleaseResponse>> responseEntity = ResponseEntity.status(HttpStatus.NOT_MODIFIED).build();
+            given(githubReleaseClient.getReleases(any(URI.class), nullable(String.class))).willReturn(responseEntity);
+
+            // when
+            toolUpdateCollectService.collect();
+
+            // then
+            List<RawUpdate> rawUpdateList = rawUpdateRepository.findAll();
+            assertThat(rawUpdateList).isEmpty();
+        }
+
+        @Test
+        @DisplayName("이미 저장된 업데이트가 수집되면 제외하고 저장한다.")
+        void exceptDuplicateUpdateAndSave() {
+            // given
+            Tool activeTool = ToolFixture.of("codex", "코덱스");
+            toolRepository.save(activeTool);
+
+            GithubReleaseResponse existedUpdate = GithubReleaseResponseFixture.official(123L, "New Update");
+            rawUpdateRepository.save(existedUpdate.toCollectedUpdate().toRawUpdate(activeTool.getId(), LocalDateTime.now()));
+            var newUpdate = GithubReleaseResponseFixture.official();
+
+            ResponseEntity<List<GithubReleaseResponse>> responseEntity = ResponseEntity.ok()
+                    .header(HttpHeaders.ETAG, "W/\"etag-1234\"")
+                    .body(List.of(
+                            existedUpdate,
+                            newUpdate
+                    ));
+            given(githubReleaseClient.getReleases(any(URI.class), nullable(String.class))).willReturn(responseEntity);
+
+            // when
+            toolUpdateCollectService.collect();
+
+            // then
+            List<RawUpdate> rawUpdateList = rawUpdateRepository.findAll();
+            CollectedUpdate existedCollectedUpdate = existedUpdate.toCollectedUpdate();
+            CollectedUpdate newCollectedUpdate = newUpdate.toCollectedUpdate();
+
+            assertThat(rawUpdateList)
+                    .hasSize(2)
+                    .extracting(
+                            RawUpdate::getExternalId,
+                            RawUpdate::getRawTitle,
+                            RawUpdate::getRawBody,
+                            RawUpdate::getSummarizeStatus
+                    )
+                    .containsExactly(
+                            tuple(existedCollectedUpdate.externalId(), existedCollectedUpdate.title(), existedCollectedUpdate.body(), SummarizeStatus.PENDING),
+                            tuple(newCollectedUpdate.externalId(), newCollectedUpdate.title(), newCollectedUpdate.body(), SummarizeStatus.PENDING)
+                    );
+        }
+
     }
 
 }

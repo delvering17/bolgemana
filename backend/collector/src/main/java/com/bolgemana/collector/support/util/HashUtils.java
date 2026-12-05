@@ -1,4 +1,4 @@
-package com.bolgemana.collector.util;
+package com.bolgemana.collector.support.util;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;

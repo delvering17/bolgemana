@@ -1,6 +1,5 @@
 package com.bolgemana.collector.application;
 
-import com.bolgemana.domain.ToolRepository;
 import org.springframework.stereotype.Service;
 
 @Service
