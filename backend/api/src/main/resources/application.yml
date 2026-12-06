@@ -26,3 +26,10 @@ spring:
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_PORT:1025}
+
+bolgemana:
+  subscription:
+    verification-ttl: ${SUBSCRIPTION_VERIFICATION_TTL:}
+    sender: ${SUBSCRIPTION_MAIL_FROM:no-reply@bolgemana.test}
+    api-base-url: ${PUBLIC_API_BASE_URL:http://localhost:8080}
+    frontend-base-url: ${FRONTEND_BASE_URL:}

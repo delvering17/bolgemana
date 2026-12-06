@@ -10,4 +10,6 @@ public interface ToolRepository extends JpaRepository<Tool, Long> {
 
     List<Tool> findAllByActiveIsTrue();
 
+    List<Tool> findAllByActiveIsTrueOrderByIdAsc();
+
 }

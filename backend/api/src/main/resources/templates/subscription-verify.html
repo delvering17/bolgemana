@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>볼게많아 이메일 인증</title>
+</head>
+<body>
+  <h1>이메일 인증</h1>
+  <p>버튼을 눌러 이메일 주소를 확인하고 구독을 시작하세요.</p>
+  <form method="post" action="/api/subscriptions/verify" th:action="@{/api/subscriptions/verify}">
+    <input type="hidden" name="token" th:value="${token}">
+    <button type="submit">구독 인증하기</button>
+  </form>
+</body>
+</html>

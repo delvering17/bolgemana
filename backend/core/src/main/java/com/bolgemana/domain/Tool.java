@@ -63,6 +63,14 @@ public class Tool {
         return id;
     }
 
+    public String getSlug() {
+        return slug;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
     public String getDisplayName() {
         return displayName;
     }
