@@ -1,6 +1,8 @@
 package com.bolgemana.collector.application;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ToolUpdateFacade {
@@ -13,6 +15,7 @@ public class ToolUpdateFacade {
         this.updateSummarizeService = updateSummarizeService;
     }
 
+    @Transactional(propagation = Propagation.NEVER)
     public void run() {
         toolUpdateCollectService.collect();
         updateSummarizeService.summarize();

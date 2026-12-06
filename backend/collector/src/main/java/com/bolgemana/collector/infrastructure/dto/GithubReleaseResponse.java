@@ -21,6 +21,7 @@ public record GithubReleaseResponse(
         return CollectedUpdate.of(
                 String.valueOf(id),
                 resolvedTitle(),
+                tagName,
                 resolvedBody(),
                 htmlUrl,
                 publishedAt != null ? LocalDateTime.ofInstant(publishedAt, ZoneId.of("Asia/Seoul")) : null

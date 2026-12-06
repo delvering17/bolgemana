@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 public record CollectedUpdate(
         String externalId,
         String title,
+        String releaseVersion,
         String body,
         String sourceUrl,
         LocalDateTime publishedAt
@@ -15,6 +16,7 @@ public record CollectedUpdate(
     public static CollectedUpdate of(
             String externalId,
             String title,
+            String releaseVersion,
             String body,
             String sourceUrl,
             LocalDateTime publishedAt
@@ -22,6 +24,7 @@ public record CollectedUpdate(
         return new CollectedUpdate(
                 externalId,
                 title,
+                releaseVersion,
                 body,
                 sourceUrl,
                 publishedAt
@@ -34,6 +37,7 @@ public record CollectedUpdate(
                 externalId(),
                 HashUtils.sha256(title(), body()),
                 title(),
+                releaseVersion(),
                 body(),
                 sourceUrl(),
                 publishedAt(),

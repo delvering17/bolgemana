@@ -2,12 +2,10 @@ package com.bolgemana.collector.application;
 
 import com.bolgemana.collector.application.collector.UpdateCollector;
 import com.bolgemana.collector.application.collector.dto.UpdateCollectResult;
-import com.bolgemana.collector.support.error.NotSupportToolException;
 import com.bolgemana.domain.RawUpdate;
 import com.bolgemana.domain.RawUpdateRepository;
 import com.bolgemana.domain.Tool;
 import com.bolgemana.domain.ToolRepository;
-import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -37,13 +35,14 @@ public class ToolUpdateCollectService {
         List<Tool> toolList = toolRepository.findAllByActiveIsTrue();
 
         for (Tool tool : toolList) {
-            collectBy(tool);
+            updateCollectorList.stream()
+                    .filter(collector -> collector.support(tool))
+                    .findFirst()
+                    .ifPresent(collector -> collectBy(tool, collector));
         }
     }
 
-    private void collectBy(Tool tool) {
-        UpdateCollector collector = getUpdateCollector(tool);
-
+    private void collectBy(Tool tool, UpdateCollector collector) {
         UpdateCollectResult collectResult = collector.execute(tool);
 
         if (!collectResult.isUpdateModified()) {
@@ -56,13 +55,6 @@ public class ToolUpdateCollectService {
 
         tool.updateEtag(collectResult.newEtag());
         toolRepository.save(tool);
-    }
-
-    private UpdateCollector getUpdateCollector(Tool tool) {
-        return updateCollectorList.stream()
-                .filter(collector -> collector.support(tool))
-                .findFirst()
-                .orElseThrow(NotSupportToolException::new);
     }
 
     private List<RawUpdate> extractNewUpdateList(Tool tool, List<RawUpdate> rawUpdateList) {

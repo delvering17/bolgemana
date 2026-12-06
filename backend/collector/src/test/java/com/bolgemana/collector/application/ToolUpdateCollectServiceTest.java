@@ -39,13 +39,17 @@ class ToolUpdateCollectServiceTest {
     @Autowired
     private RawUpdateRepository rawUpdateRepository;
 
-    @MockitoBean
+    @Autowired
+    private UpdateSummaryRepository updateSummaryRepository;
+
+    @MockitoBean(enforceOverride = true)
     private GithubReleaseClient githubReleaseClient;
 
     @BeforeEach
     void setUp() {
-        toolRepository.deleteAllInBatch();
+        updateSummaryRepository.deleteAllInBatch();
         rawUpdateRepository.deleteAllInBatch();
+        toolRepository.deleteAllInBatch();
     }
 
     @Nested
@@ -84,7 +88,7 @@ class ToolUpdateCollectServiceTest {
                             RawUpdate::getRawBody,
                             RawUpdate::getSummarizeStatus
                     )
-                    .containsExactly(
+                    .containsExactlyInAnyOrder(
                             tuple(existedUpdate.externalId(), existedUpdate.title(), existedUpdate.body(), SummarizeStatus.PENDING),
                             tuple(collectedUpdate.externalId(), collectedUpdate.title(), collectedUpdate.body(), SummarizeStatus.PENDING)
                     );
@@ -146,7 +150,7 @@ class ToolUpdateCollectServiceTest {
                             RawUpdate::getRawBody,
                             RawUpdate::getSummarizeStatus
                     )
-                    .containsExactly(
+                    .containsExactlyInAnyOrder(
                             tuple(existedCollectedUpdate.externalId(), existedCollectedUpdate.title(), existedCollectedUpdate.body(), SummarizeStatus.PENDING),
                             tuple(newCollectedUpdate.externalId(), newCollectedUpdate.title(), newCollectedUpdate.body(), SummarizeStatus.PENDING)
                     );

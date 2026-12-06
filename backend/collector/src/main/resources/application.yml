@@ -24,7 +24,8 @@ spring:
     openai:
       api-key: ${OPENAI_API_KEY:dummy-key}
       chat:
-#        model:
+        model: ${OPENAI_MODEL:gpt-4o-mini}
+        max-retries: 0
 
   http:
     clients:

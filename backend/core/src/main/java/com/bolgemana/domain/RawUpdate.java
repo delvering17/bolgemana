@@ -8,6 +8,8 @@ import java.time.LocalDateTime;
 @Table(name = "raw_updates")
 public class RawUpdate {
 
+    public static final int MAX_SUMMARIZE_FAILURES = 3;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -19,6 +21,9 @@ public class RawUpdate {
     private String contentHash;
 
     private String rawTitle;
+
+    @Column(length = 500)
+    private String releaseVersion;
 
     private String rawBody;
 
@@ -41,6 +46,7 @@ public class RawUpdate {
             String externalId,
             String contentHash,
             String rawTitle,
+            String releaseVersion,
             String rawBody,
             String sourceUrl,
             LocalDateTime publishedAt,
@@ -51,6 +57,7 @@ public class RawUpdate {
         rawUpdate.externalId = externalId;
         rawUpdate.contentHash = contentHash;
         rawUpdate.rawTitle = rawTitle;
+        rawUpdate.releaseVersion = releaseVersion;
         rawUpdate.rawBody = rawBody;
         rawUpdate.sourceUrl = sourceUrl;
         rawUpdate.publishedAt = publishedAt;
@@ -59,6 +66,28 @@ public class RawUpdate {
         rawUpdate.retryCount = 0;
 
         return rawUpdate;
+    }
+
+    public boolean canSummarize() {
+        return summarizeStatus == SummarizeStatus.PENDING
+                || (summarizeStatus == SummarizeStatus.FAILED && retryCount < MAX_SUMMARIZE_FAILURES);
+    }
+
+    public void markSummarized() {
+        summarizeStatus = SummarizeStatus.DONE;
+    }
+
+    public void markSummarizeFailed() {
+        summarizeStatus = SummarizeStatus.FAILED;
+        retryCount++;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getToolId() {
+        return toolId;
     }
 
     public String getSourceUrl() {
@@ -73,6 +102,10 @@ public class RawUpdate {
         return rawTitle;
     }
 
+    public String getReleaseVersion() {
+        return releaseVersion;
+    }
+
     public String getContentHash() {
         return contentHash;
     }
@@ -83,5 +116,9 @@ public class RawUpdate {
 
     public SummarizeStatus getSummarizeStatus() {
         return summarizeStatus;
+    }
+
+    public int getRetryCount() {
+        return retryCount;
     }
 }

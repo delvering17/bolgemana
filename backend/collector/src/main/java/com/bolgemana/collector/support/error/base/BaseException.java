@@ -5,13 +5,12 @@ public abstract class BaseException extends RuntimeException {
     private final String errorCode;
 
     public BaseException(String errorCode, String message) {
-        super(message);
-        this.errorCode = errorCode;
+        this(errorCode, message, null);
     }
 
     public BaseException(String errorCode, String message, Throwable e) {
-        this.errorCode = errorCode;
         super(message, e);
+        this.errorCode = errorCode;
     }
 
     public String getErrorCode() {
