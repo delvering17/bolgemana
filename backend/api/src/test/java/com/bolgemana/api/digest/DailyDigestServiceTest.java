@@ -15,6 +15,7 @@ import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -24,6 +25,7 @@ import java.util.Properties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -97,6 +99,13 @@ class DailyDigestServiceTest {
             UpdateSummary claudeUpdate = saveUpdate(claude, "Claude 변경 사항", "- 설정이 추가됐다.", KST_MIDNIGHT);
             saveUpdate(gemini, "본문 없는 요약", "", KST_MIDNIGHT);
             saveUpdate(codex, "어제 요약", "- 제외 대상", KST_MIDNIGHT.minusSeconds(1));
+
+            doAnswer(invocation -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                assertThat(deliveries.findBySubscriberIdAndDigestDate(active.getId(), DIGEST_DATE))
+                        .hasValueSatisfying(delivery -> assertThat(delivery.getStatus()).isEqualTo(DeliveryStatus.PENDING));
+                return null;
+            }).when(smtp).send(any(MimeMessagePreparator.class));
 
             LocalDateTime beforeSend = KoreanTime.now();
             assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0));
