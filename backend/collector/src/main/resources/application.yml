@@ -35,5 +35,5 @@ spring:
 
 bolgemana:
   collector:
-    cron: "${COLLECTOR_CRON:-}"
+    cron: "${COLLECTOR_CRON:0 30 0 * * *}"
     changelog-since: ${CHANGELOG_SINCE:}
