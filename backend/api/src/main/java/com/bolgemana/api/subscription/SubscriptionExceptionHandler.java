@@ -15,7 +15,7 @@ class SubscriptionExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(SubscriptionException.class)
     ResponseEntity<ProblemDetail> handleSubscriptionError(SubscriptionException exception) {
         var problem = ProblemDetail.forStatusAndDetail(exception.status(), exception.getMessage());
-        problem.setProperty("code", exception.code());
+        problem.setProperty("code", exception.getErrorCode());
         return ResponseEntity.status(exception.status())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .body(problem);

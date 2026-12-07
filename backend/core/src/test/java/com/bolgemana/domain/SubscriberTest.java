@@ -13,7 +13,7 @@ class SubscriberTest {
     @DisplayName("인증 토큰은 만료 시각 직전까지 유효하다")
     void verificationExpiresAtConfiguredTime() {
         var issuedAt = LocalDateTime.of(2026, 12, 2, 0, 0);
-        var expiresAt = issuedAt.plusHours(24);
+        LocalDateTime expiresAt = issuedAt.plusHours(24);
         var subscriber = Subscriber.create("subscriber@example.test", "manage-token", issuedAt);
         subscriber.requestVerification("token-hash", expiresAt, issuedAt);
 

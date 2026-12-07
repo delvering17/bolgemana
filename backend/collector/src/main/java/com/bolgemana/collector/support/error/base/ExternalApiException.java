@@ -1,5 +1,6 @@
 package com.bolgemana.collector.support.error.base;
 
+import com.bolgemana.support.error.BaseException;
 import org.springframework.http.HttpStatusCode;
 
 public abstract class ExternalApiException extends BaseException {

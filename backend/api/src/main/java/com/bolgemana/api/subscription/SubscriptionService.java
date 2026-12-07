@@ -5,11 +5,11 @@ import com.bolgemana.domain.SubscriberRepository;
 import com.bolgemana.domain.SubscriberStatus;
 import com.bolgemana.domain.SubscriberTool;
 import com.bolgemana.domain.SubscriberToolRepository;
+import com.bolgemana.domain.Tool;
 import com.bolgemana.domain.ToolRepository;
 import com.bolgemana.time.KoreanTime;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -21,10 +21,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -59,50 +61,46 @@ class SubscriptionService {
         try {
             transactions.executeWithoutResult(status -> register(normalizedEmail, Set.copyOf(toolIds), verifyToken, ttl));
         } catch (DuplicateKeyException | ConcurrencyFailureException e) {
-            throw new SubscriptionException(HttpStatus.CONFLICT, "SUBSCRIPTION_CONFLICT",
-                    "구독 신청이 동시에 처리됐어요. 다시 시도해 주세요.", e);
+            throw new SubscriptionException(SubscriptionError.SUBSCRIPTION_CONFLICT, e);
         }
 
         try {
             mailer.send(normalizedEmail, verifyToken);
         } catch (MailException e) {
-            throw new SubscriptionException(HttpStatus.SERVICE_UNAVAILABLE, "VERIFICATION_EMAIL_FAILED",
-                    "인증 메일을 보내지 못했어요. 다시 구독을 신청해 주세요.", e);
+            throw new SubscriptionException(SubscriptionError.VERIFICATION_EMAIL_FAILED, e);
         }
     }
 
     private void register(String email, Set<Long> toolIds, String verifyToken, Duration ttl) {
-        var now = KoreanTime.now();
-        var subscriber = subscribers.findByEmailForUpdate(email)
-                .orElseGet(() -> Subscriber.create(email, randomToken(), now));
+        Optional<Subscriber> existingSubscriber = subscribers.findByEmailForUpdate(email);
+        LocalDateTime issuedAt = KoreanTime.now();
+        Subscriber subscriber = existingSubscriber.orElseGet(() -> Subscriber.create(email, randomToken(), issuedAt));
         if (subscriber.getStatus() == SubscriberStatus.ACTIVE) {
-            throw new SubscriptionException(HttpStatus.CONFLICT, "ALREADY_SUBSCRIBED", "이미 구독 중인 이메일이에요.");
+            throw new SubscriptionException(SubscriptionError.ALREADY_SUBSCRIBED);
         }
 
         validateTools(toolIds);
-        subscriber.requestVerification(hash(verifyToken), now.plus(ttl), now);
+        subscriber.requestVerification(hash(verifyToken), issuedAt.plus(ttl), issuedAt);
         subscribers.save(subscriber);
-        replaceSelection(subscriber.getId(), toolIds);
+        replaceToolSelection(subscriber.getId(), toolIds);
     }
 
     @Transactional
     public void verify(String token) {
-        var subscriber = subscribers.findByVerifyTokenForUpdate(hash(requireToken(token))).orElseThrow(() ->
-                new SubscriptionException(HttpStatus.BAD_REQUEST, "INVALID_VERIFICATION_TOKEN",
-                        "유효하지 않거나 이미 사용한 인증 링크예요."));
-        var now = KoreanTime.now();
+        Subscriber subscriber = subscribers.findByVerifyTokenForUpdate(hash(requireToken(token)))
+                .orElseThrow(() -> new SubscriptionException(SubscriptionError.INVALID_VERIFICATION_TOKEN));
+        LocalDateTime now = KoreanTime.now();
         if (!subscriber.isVerificationValidAt(now)) {
-            throw new SubscriptionException(HttpStatus.GONE, "EXPIRED_VERIFICATION_TOKEN",
-                    "인증 링크가 만료됐어요. 다시 구독을 신청해 주세요.");
+            throw new SubscriptionException(SubscriptionError.EXPIRED_VERIFICATION_TOKEN);
         }
         subscriber.verify(now);
     }
 
     @Transactional(readOnly = true)
     public SubscriptionSettings findSettings(String token) {
-        var subscriber = subscribers.findByManageToken(requireToken(token))
+        Subscriber subscriber = subscribers.findByManageToken(requireToken(token))
                 .orElseThrow(SubscriptionService::invalidManageToken);
-        var toolIds = subscriberTools.findAllByIdSubscriberIdOrderByIdToolId(subscriber.getId()).stream()
+        List<Long> toolIds = subscriberTools.findAllByIdSubscriberIdOrderByIdToolId(subscriber.getId()).stream()
                 .map(SubscriberTool::getToolId)
                 .toList();
         return new SubscriptionSettings(subscriber.getEmail(), subscriber.getStatus(), toolIds);
@@ -110,62 +108,59 @@ class SubscriptionService {
 
     @Transactional
     public void changeSelection(String token, List<Long> toolIds) {
-        var subscriber = findForManagement(token);
+        Subscriber subscriber = findSubscriberForManagement(token);
         if (subscriber.getStatus() == SubscriberStatus.UNSUBSCRIBED) {
-            throw new SubscriptionException(HttpStatus.CONFLICT, "SUBSCRIPTION_INACTIVE",
-                    "수신거부한 주소예요. 다시 구독을 신청해 주세요.");
+            throw new SubscriptionException(SubscriptionError.SUBSCRIPTION_INACTIVE);
         }
 
         var selection = Set.copyOf(toolIds);
         validateTools(selection);
-        replaceSelection(subscriber.getId(), selection);
+        replaceToolSelection(subscriber.getId(), selection);
     }
 
     @Transactional
     public void unsubscribe(String token) {
-        var subscriber = findForManagement(token);
+        Subscriber subscriber = findSubscriberForManagement(token);
         if (subscriber.getStatus() != SubscriberStatus.UNSUBSCRIBED) {
             subscriber.unsubscribe(KoreanTime.now());
         }
     }
 
-    private Subscriber findForManagement(String token) {
+    private Subscriber findSubscriberForManagement(String token) {
         return subscribers.findByManageTokenForUpdate(requireToken(token))
                 .orElseThrow(SubscriptionService::invalidManageToken);
     }
 
     private void validateTools(Set<Long> requested) {
-        var found = tools.findAllById(requested);
+        List<Tool> found = tools.findAllById(requested);
         if (requested.isEmpty() || found.size() != requested.size() || found.stream().anyMatch(tool -> !tool.isActive())) {
-            throw new SubscriptionException(HttpStatus.BAD_REQUEST, "INVALID_TOOL_SELECTION",
-                    "구독 가능한 툴을 한 개 이상 선택해 주세요.");
+            throw new SubscriptionException(SubscriptionError.INVALID_TOOL_SELECTION);
         }
     }
 
-    private void replaceSelection(Long subscriberId, Set<Long> toolIds) {
+    private void replaceToolSelection(Long subscriberId, Set<Long> toolIds) {
         subscriberTools.deleteSelection(subscriberId);
-        var selection = toolIds.stream().sorted().map(id -> new SubscriberTool(subscriberId, id)).toList();
+        List<SubscriberTool> selection = toolIds.stream().sorted().map(id -> new SubscriberTool(subscriberId, id)).toList();
         subscriberTools.saveAll(selection);
     }
 
     private Duration verificationTtl() {
-        var ttl = properties.verificationTtl();
+        Duration ttl = properties.verificationTtl();
         if (ttl.toSeconds() <= 0) {
-            throw new SubscriptionException(HttpStatus.SERVICE_UNAVAILABLE, "VERIFICATION_UNAVAILABLE",
-                    "지금은 인증 메일을 발급할 수 없어요.");
+            throw new SubscriptionException(SubscriptionError.VERIFICATION_UNAVAILABLE);
         }
         return ttl;
     }
 
     private static String requireToken(String token) {
         if (token.isBlank() || token.length() > 64) {
-            throw new SubscriptionException(HttpStatus.BAD_REQUEST, "INVALID_TOKEN", "링크의 토큰이 올바르지 않아요.");
+            throw new SubscriptionException(SubscriptionError.INVALID_TOKEN);
         }
         return token;
     }
 
     private static SubscriptionException invalidManageToken() {
-        return new SubscriptionException(HttpStatus.NOT_FOUND, "INVALID_MANAGE_TOKEN", "유효하지 않은 구독 관리 링크예요.");
+        return new SubscriptionException(SubscriptionError.INVALID_MANAGE_TOKEN);
     }
 
     private static String randomToken() {
@@ -176,7 +171,7 @@ class SubscriptionService {
 
     private static String hash(String token) {
         try {
-            var digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 algorithm is unavailable", e);

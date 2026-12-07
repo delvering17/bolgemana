@@ -1,27 +1,22 @@
 package com.bolgemana.api.subscription;
 
+import com.bolgemana.support.error.BaseException;
 import org.springframework.http.HttpStatus;
 
-class SubscriptionException extends RuntimeException {
+class SubscriptionException extends BaseException {
 
-    private final HttpStatus status;
-    private final String code;
+    private final SubscriptionError error;
 
-    SubscriptionException(HttpStatus status, String code, String message) {
-        this(status, code, message, null);
+    SubscriptionException(SubscriptionError error) {
+        this(error, null);
     }
 
-    SubscriptionException(HttpStatus status, String code, String message, Throwable cause) {
-        super(message, cause);
-        this.status = status;
-        this.code = code;
+    SubscriptionException(SubscriptionError error, Throwable cause) {
+        super(error.name(), error.message(), cause);
+        this.error = error;
     }
 
     HttpStatus status() {
-        return status;
-    }
-
-    String code() {
-        return code;
+        return error.status();
     }
 }

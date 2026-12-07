@@ -1,4 +1,4 @@
-package com.bolgemana.collector.support.error.base;
+package com.bolgemana.support.error;
 
 public abstract class BaseException extends RuntimeException {
 
@@ -8,8 +8,8 @@ public abstract class BaseException extends RuntimeException {
         this(errorCode, message, null);
     }
 
-    public BaseException(String errorCode, String message, Throwable e) {
-        super(message, e);
+    public BaseException(String errorCode, String message, Throwable cause) {
+        super(message, cause);
         this.errorCode = errorCode;
     }
 

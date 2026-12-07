@@ -25,7 +25,7 @@ public class SubscriptionLinks {
     }
 
     private String link(String page, String token) {
-        var builder = properties.hasFrontend()
+        UriComponentsBuilder builder = properties.hasFrontend()
                 ? UriComponentsBuilder.fromUri(properties.frontendBaseUrl()).pathSegment(page)
                 : UriComponentsBuilder.fromUri(properties.apiBaseUrl()).pathSegment("api", "subscriptions", page);
         return builder.queryParam("token", token).build(true).toUriString();

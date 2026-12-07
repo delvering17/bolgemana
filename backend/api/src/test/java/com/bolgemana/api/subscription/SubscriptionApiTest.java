@@ -94,14 +94,14 @@ class SubscriptionApiTest {
             requestSubscription(EMAIL, codex).andExpect(status().isAccepted());
             String verifyToken = issuedVerificationToken();
             assertThat(subscriberColumn("verify_token", String.class)).hasSize(64).isNotEqualTo(verifyToken);
-            var issuedAt = subscriberColumn("created_at", LocalDateTime.class);
+            LocalDateTime issuedAt = subscriberColumn("created_at", LocalDateTime.class);
             assertThat(subscriberColumn("verify_token_expires_at", LocalDateTime.class)).isEqualTo(issuedAt.plusHours(24));
 
             mvc.perform(get(VERIFY).param("token", verifyToken))
                     .andExpect(status().isOk()).andExpect(content().string(containsString("구독 인증하기")));
             assertThat(subscriberColumn("status", String.class)).isEqualTo("PENDING");
 
-            var beforeVerification = KoreanTime.now();
+            LocalDateTime beforeVerification = KoreanTime.now();
             mvc.perform(post(VERIFY).contentType(MediaType.APPLICATION_FORM_URLENCODED_VALUE)
                             .param("token", verifyToken))
                     .andExpect(status().isOk()).andExpect(content().string(containsString("구독이 완료됐어요")));
