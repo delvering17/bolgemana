@@ -6,6 +6,7 @@ import com.bolgemana.domain.SubscriberStatus;
 import com.bolgemana.domain.SubscriberTool;
 import com.bolgemana.domain.SubscriberToolRepository;
 import com.bolgemana.domain.ToolRepository;
+import com.bolgemana.time.KoreanTime;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -22,8 +23,6 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -33,7 +32,6 @@ import java.util.Set;
 @Service
 class SubscriptionService {
 
-    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final SubscriberRepository subscribers;
@@ -155,7 +153,7 @@ class SubscriptionService {
     }
 
     private LocalDateTime now() {
-        return LocalDateTime.ofInstant(clock.instant(), KST).truncatedTo(ChronoUnit.SECONDS);
+        return KoreanTime.now(clock);
     }
 
     private Duration verificationTtl() {

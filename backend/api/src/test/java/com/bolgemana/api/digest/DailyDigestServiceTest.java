@@ -1,0 +1,181 @@
+package com.bolgemana.api.digest;
+
+import com.bolgemana.domain.*;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mail.MailSendException;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessagePreparator;
+import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Properties;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
+        "bolgemana.subscription.frontend-base-url=https://frontend.example.test",
+        "bolgemana.subscription.sender=no-reply@example.test"
+})
+class DailyDigestServiceTest {
+
+    private static final LocalDate DIGEST_DATE = LocalDate.of(2026, 12, 2);
+    private static final LocalDateTime KST_MIDNIGHT = DIGEST_DATE.atStartOfDay();
+
+    @Autowired
+    private DailyDigestService digest;
+
+    @Autowired
+    private DailyMailDeliveryRepository deliveries;
+
+    @Autowired
+    private SubscriberRepository subscribers;
+
+    @Autowired
+    private SubscriberToolRepository selections;
+
+    @Autowired
+    private UpdateSummaryRepository summaries;
+
+    @Autowired
+    private RawUpdateRepository rawUpdates;
+
+    @Autowired
+    private ToolRepository tools;
+
+    @TestBean(methodName = "fixedClock", enforceOverride = true)
+    private Clock subscriptionClock;
+
+    @MockitoBean(enforceOverride = true)
+    private JavaMailSender smtp;
+
+    private Tool codex;
+    private Tool claude;
+
+    static Clock fixedClock() {
+        return Clock.fixed(Instant.parse("2026-12-01T15:00:00Z"), ZoneOffset.UTC);
+    }
+
+    @BeforeEach
+    void reset() {
+        deliveries.deleteAllInBatch();
+        selections.deleteAllInBatch();
+        subscribers.deleteAllInBatch();
+        summaries.deleteAllInBatch();
+        rawUpdates.deleteAllInBatch();
+        tools.deleteAllInBatch();
+        codex = saveTool("codex", "Codex");
+        claude = saveTool("claude", "Claude");
+    }
+
+    @Nested
+    class Send {
+
+        @Test
+        @DisplayName("KST 자정 이후 구독 중인 툴의 내용 있는 요약만 한 번 발송한다")
+        void sendsOnlySubscribedUpdates() throws Exception {
+            var active = addSubscriber("active", codex);
+            addSubscriber("empty", claude);
+            var unsubscribed = addSubscriber("unsubscribed", codex);
+            unsubscribed.unsubscribe(KST_MIDNIGHT);
+            subscribers.save(unsubscribed);
+            var pending = Subscriber.create("pending@example.test", "pending-token", KST_MIDNIGHT);
+            subscribers.save(pending);
+            selections.save(new SubscriberTool(pending.getId(), codex.getId()));
+
+            var update = saveUpdate(codex, "Codex 신규 기능", "- 한국어 변경 사항 <script> 테스트", KST_MIDNIGHT);
+            saveUpdate(claude, "본문 없는 요약", "", KST_MIDNIGHT);
+            saveUpdate(codex, "어제 요약", "- 제외 대상", KST_MIDNIGHT.minusSeconds(1));
+
+            assertThat(digest.sendToday()).isEqualTo(new DailyDigestService.Result(1, 0, 0));
+            assertThat(digest.sendToday()).isEqualTo(new DailyDigestService.Result(0, 1, 0));
+
+            var preparator = ArgumentCaptor.forClass(MimeMessagePreparator.class);
+            verify(smtp).send(preparator.capture());
+            var message = new MimeMessage(Session.getInstance(new Properties()));
+            preparator.getValue().prepare(message);
+            assertThat(message.getAllRecipients()).hasSize(1);
+            assertThat(message.getAllRecipients()[0].toString()).isEqualTo("active@example.test");
+            assertThat(message.getContent().toString())
+                    .contains("Codex 신규 기능", "&lt;script&gt;", "https://frontend.example.test/manage?token=active-token",
+                            "https://frontend.example.test/unsubscribe?token=active-token")
+                    .doesNotContain("본문 없는 요약", "어제 요약", "<script>");
+
+            assertThat(deliveries.findAll())
+                    .extracting(DailyMailDelivery::getSubscriberId, DailyMailDelivery::getDigestDate,
+                            DailyMailDelivery::getStatus, DailyMailDelivery::getSummaryIds, DailyMailDelivery::getSentAt)
+                    .containsExactly(tuple(active.getId(), DIGEST_DATE, DeliveryStatus.SENT,
+                            List.of(update.getId()), KST_MIDNIGHT));
+        }
+
+        @Test
+        @DisplayName("SMTP 실패를 별도 저장하고 실패한 구독자만 다시 시도한다")
+        void retriesOnlyFailedDelivery() {
+            var first = addSubscriber("first", codex);
+            var second = addSubscriber("second", codex);
+            saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+            doThrow(new MailSendException("SMTP failure")).doNothing().when(smtp)
+                    .send(any(MimeMessagePreparator.class));
+
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(1, 0, 1));
+            assertThat(deliveries.findBySubscriberIdAndDigestDate(first.getId(), DIGEST_DATE)).get()
+                    .extracting(DailyMailDelivery::getStatus, DailyMailDelivery::getLastError)
+                    .containsExactly(DeliveryStatus.FAILED, "MailSendException");
+
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(1, 1, 0));
+            assertThat(deliveries.findAll())
+                    .extracting(DailyMailDelivery::getSubscriberId, DailyMailDelivery::getStatus,
+                            DailyMailDelivery::getRetryCount, DailyMailDelivery::getLastError)
+                    .containsExactlyInAnyOrder(tuple(first.getId(), DeliveryStatus.SENT, 1, null),
+                            tuple(second.getId(), DeliveryStatus.SENT, 0, null));
+            verify(smtp, times(3)).send(any(MimeMessagePreparator.class));
+        }
+
+        @Test
+        @DisplayName("이미 선점된 발송은 SMTP를 다시 호출하지 않는다")
+        void skipsPendingAttempt() {
+            var subscriber = addSubscriber("claimed", codex);
+            var update = saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+            deliveries.save(DailyMailDelivery.claim(subscriber.getId(), DIGEST_DATE, List.of(update.getId()), KST_MIDNIGHT));
+
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(0, 1, 0));
+            org.mockito.Mockito.verifyNoInteractions(smtp);
+        }
+    }
+
+    private Tool saveTool(String slug, String name) {
+        return tools.save(Tool.create(slug, name, SourceType.GITHUB_RELEASES, "https://example.test/releases", KST_MIDNIGHT));
+    }
+
+    private Subscriber addSubscriber(String alias, Tool tool) {
+        var subscriber = Subscriber.create(alias + "@example.test", alias + "-token", KST_MIDNIGHT);
+        subscriber.verify(KST_MIDNIGHT);
+        subscribers.save(subscriber);
+        selections.save(new SubscriberTool(subscriber.getId(), tool.getId()));
+        return subscriber;
+    }
+
+    private UpdateSummary saveUpdate(Tool tool, String title, String content, LocalDateTime when) {
+        var raw = rawUpdates.save(RawUpdate.create(tool.getId(), title, "a".repeat(64), title, null, content,
+                "https://example.test/releases/detail", when, when));
+        return summaries.save(UpdateSummary.create(raw, title, content, when));
+    }
+}

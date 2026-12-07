@@ -85,4 +85,8 @@ public class Subscriber {
     public SubscriberStatus getStatus() {
         return status;
     }
+
+    public String getManageToken() {
+        return manageToken;
+    }
 }

@@ -1,11 +1,10 @@
 package com.bolgemana.collector.infrastructure.dto;
 
 import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
+import com.bolgemana.time.KoreanTime;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 
 public record GithubReleaseResponse(
         Long id,
@@ -24,7 +23,7 @@ public record GithubReleaseResponse(
                 tagName,
                 resolvedBody(),
                 htmlUrl,
-                publishedAt != null ? LocalDateTime.ofInstant(publishedAt, ZoneId.of("Asia/Seoul")) : null
+                publishedAt != null ? KoreanTime.at(publishedAt) : null
         );
     }
 

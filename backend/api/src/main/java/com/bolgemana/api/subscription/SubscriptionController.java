@@ -34,19 +34,13 @@ class SubscriptionController {
 
     @GetMapping(value = "/verify", produces = MediaType.TEXT_HTML_VALUE)
     ModelAndView showVerificationForm(@RequestParam("token") String token, HttpServletResponse response) {
-        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-        response.setHeader("Referrer-Policy", "no-referrer");
-        var page = new ModelAndView("subscription-verify");
-        page.addObject("token", token);
-        return page;
+        return tokenPage("subscription-verify", response).addObject("token", token);
     }
 
     @PostMapping(value = "/verify", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     ModelAndView verifyFromForm(@RequestParam("token") String token, HttpServletResponse response) {
         service.verify(token);
-        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-        response.setHeader("Referrer-Policy", "no-referrer");
-        return new ModelAndView("subscription-verified");
+        return tokenPage("subscription-verified", response);
     }
 
     @PostMapping("/verify")
@@ -66,10 +60,27 @@ class SubscriptionController {
         return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
+    @GetMapping(value = "/unsubscribe", produces = MediaType.TEXT_HTML_VALUE)
+    ModelAndView showUnsubscribeForm(@RequestParam("token") String token, HttpServletResponse response) {
+        return tokenPage("subscription-unsubscribe", response).addObject("token", token);
+    }
+
+    @PostMapping(value = "/unsubscribe", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    ModelAndView unsubscribeFromForm(@RequestParam("token") String token, HttpServletResponse response) {
+        service.unsubscribe(token);
+        return tokenPage("subscription-unsubscribed", response);
+    }
+
     @PostMapping("/unsubscribe")
     ResponseEntity<Void> unsubscribe(@RequestParam("token") String token) {
         service.unsubscribe(token);
         return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+    }
+
+    private static ModelAndView tokenPage(String view, HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        response.setHeader("Referrer-Policy", "no-referrer");
+        return new ModelAndView(view);
     }
 
     record SubscribeRequest(@NotBlank @Email @Size(max = 255) String email,

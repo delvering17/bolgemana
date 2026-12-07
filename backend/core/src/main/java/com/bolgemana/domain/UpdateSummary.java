@@ -58,6 +58,10 @@ public class UpdateSummary {
         return rawUpdateId;
     }
 
+    public Long getId() {
+        return id;
+    }
+
     public Long getToolId() {
         return toolId;
     }

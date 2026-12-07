@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>볼게많아 수신거부</title>
+</head>
+<body>
+  <h1>업데이트 메일 수신거부</h1>
+  <p>아래 버튼을 누르면 업데이트 메일 발송이 중단됩니다.</p>
+  <form method="post" th:action="@{/api/subscriptions/unsubscribe}">
+    <input type="hidden" name="token" th:value="${token}">
+    <button type="submit">수신거부</button>
+  </form>
+</body>
+</html>

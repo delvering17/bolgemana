@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <title>볼게많아 업데이트</title>
+</head>
+<body style="margin:24px;font-family:Arial,sans-serif;line-height:1.6">
+  <h1>볼게많아 업데이트</h1>
+  <p th:text="${date}"></p>
+  <section th:each="section : ${sections}">
+    <h2 th:text="${section.toolName}"></h2>
+    <article th:each="entry : ${section.entries}">
+      <h3 th:text="${entry.title}"></h3>
+      <ul>
+        <li th:each="bullet : ${entry.bullets}" th:text="${bullet}"></li>
+      </ul>
+      <p th:if="${entry.sourceUrl != null}"><a th:href="${entry.sourceUrl}">원문 보기</a></p>
+    </article>
+  </section>
+  <hr>
+  <p><a th:href="${manageUrl}">구독 설정 변경</a> · <a th:href="${unsubscribeUrl}">수신거부</a></p>
+</body>
+</html>

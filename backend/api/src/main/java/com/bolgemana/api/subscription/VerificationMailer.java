@@ -1,43 +1,21 @@
 package com.bolgemana.api.subscription;
 
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
-import org.springframework.web.util.UriComponentsBuilder;
-import org.thymeleaf.context.Context;
-import org.thymeleaf.spring6.SpringTemplateEngine;
-
-import java.nio.charset.StandardCharsets;
-import java.util.Locale;
+import java.util.Map;
 
 @Component
 class VerificationMailer {
 
-    private final JavaMailSender mailSender;
-    private final SpringTemplateEngine templateEngine;
-    private final SubscriptionProperties properties;
+    private final SubscriptionMail mail;
+    private final SubscriptionLinks links;
 
-    VerificationMailer(JavaMailSender mailSender, SpringTemplateEngine templateEngine,
-                       SubscriptionProperties properties) {
-        this.mailSender = mailSender;
-        this.templateEngine = templateEngine;
-        this.properties = properties;
+    VerificationMailer(SubscriptionMail mail, SubscriptionLinks links) {
+        this.mail = mail;
+        this.links = links;
     }
 
     void send(String email, String token) {
-        var link = properties.hasFrontend()
-                ? UriComponentsBuilder.fromUri(properties.frontendBaseUrl()).pathSegment("verify")
-                : UriComponentsBuilder.fromUri(properties.apiBaseUrl()).pathSegment("api", "subscriptions", "verify");
-        var context = new Context(Locale.KOREAN);
-        context.setVariable("verificationUrl", link.queryParam("token", token).build(true).toUriString());
-        String html = templateEngine.process("subscription-verification-email", context);
-
-        mailSender.send(message -> {
-            var helper = new MimeMessageHelper(message, StandardCharsets.UTF_8.name());
-            helper.setFrom(properties.sender());
-            helper.setTo(email);
-            helper.setSubject("볼게많아 이메일 주소를 인증해 주세요");
-            helper.setText(html, true);
-        });
+        mail.send(email, "볼게많아 이메일 주소를 인증해 주세요", "subscription-verification-email",
+                Map.of("verificationUrl", links.verification(token)));
     }
 }
