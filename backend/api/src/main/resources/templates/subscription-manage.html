@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>볼게많아 구독 설정</title>
+</head>
+<body>
+  <h1>구독 설정</h1>
+  <p th:text="${settings.email}"></p>
+  <p th:if="${!editable}">수신거부한 주소입니다.</p>
+  <p th:if="${error}" th:text="${error}" role="alert"></p>
+  <p th:if="${saved}" role="status">구독 설정을 저장했어요.</p>
+  <form th:if="${editable and !tools.isEmpty()}" method="post" th:action="@{/api/subscriptions/manage-page}">
+    <input type="hidden" name="token" th:value="${token}">
+    <fieldset>
+      <legend>받아볼 도구</legend>
+      <div th:each="tool : ${tools}">
+        <label>
+          <input type="checkbox" name="toolIds" th:value="${tool.id}" th:checked="${settings.toolIds.contains(tool.id)}">
+          <span th:text="${tool.displayName}"></span>
+        </label>
+      </div>
+    </fieldset>
+    <button type="submit">구독 설정 저장</button>
+  </form>
+  <p th:if="${editable and tools.isEmpty()}">지금 선택할 수 있는 도구가 없어요.</p>
+  <a th:if="${editable}" th:href="@{/api/subscriptions/unsubscribe(token=${token})}">수신거부</a>
+</body>
+</html>

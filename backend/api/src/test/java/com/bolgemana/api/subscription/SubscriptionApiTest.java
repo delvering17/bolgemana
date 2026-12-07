@@ -205,6 +205,31 @@ class SubscriptionApiTest {
     class SettingsAndTools {
 
         @Test
+        @DisplayName("HTML 구독 설정 폼에서 선택을 검증하고 저장한다")
+        void managesSubscriptionFromHtmlForm() throws Exception {
+            requestSubscription(EMAIL, codex).andExpect(status().isAccepted());
+            mvc.perform(post(VERIFY).param("token", issuedVerificationToken())).andExpect(status().isNoContent());
+            String manageToken = subscriberColumn("manage_token", String.class);
+            String page = "/api/subscriptions/manage-page";
+
+            mvc.perform(get(page).param("token", manageToken))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                    .andExpect(content().string(containsString("구독 설정 저장")))
+                    .andExpect(content().string(containsString("Claude Code")));
+            mvc.perform(post(page).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                            .param("token", manageToken))
+                    .andExpect(content().string(containsString("구독 가능한 툴을 한 개 이상 선택해 주세요.")));
+            mvc.perform(post(page).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                            .param("token", manageToken).param("toolIds", claude.toString()))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("구독 설정을 저장했어요.")));
+            mvc.perform(get(MANAGE).param("token", manageToken))
+                    .andExpect(jsonPath("$.toolIds[0]").value(claude.intValue()));
+        }
+
+        @Test
         @DisplayName("관리 토큰은 대소문자를 정확히 구분한다")
         void distinguishesTokenCase() throws Exception {
             requestSubscription(EMAIL, codex).andExpect(status().isAccepted());

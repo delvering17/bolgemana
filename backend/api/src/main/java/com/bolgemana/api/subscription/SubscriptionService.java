@@ -113,7 +113,7 @@ class SubscriptionService {
             throw new SubscriptionException(SubscriptionError.SUBSCRIPTION_INACTIVE);
         }
 
-        var selection = Set.copyOf(toolIds);
+        Set<Long> selection = Set.copyOf(toolIds);
         validateTools(selection);
         replaceToolSelection(subscriber.getId(), selection);
     }

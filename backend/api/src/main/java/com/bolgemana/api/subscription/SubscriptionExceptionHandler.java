@@ -14,7 +14,7 @@ class SubscriptionExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(SubscriptionException.class)
     ResponseEntity<ProblemDetail> handleSubscriptionError(SubscriptionException exception) {
-        var problem = ProblemDetail.forStatusAndDetail(exception.status(), exception.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(exception.status(), exception.getMessage());
         problem.setProperty("code", exception.getErrorCode());
         return ResponseEntity.status(exception.status())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
@@ -24,7 +24,7 @@ class SubscriptionExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> createResponseEntity(Object body, HttpHeaders headers,
                                                            HttpStatusCode status, WebRequest request) {
-        var responseHeaders = new HttpHeaders(headers);
+        HttpHeaders responseHeaders = new HttpHeaders(headers);
         responseHeaders.setCacheControl("no-store");
         return super.createResponseEntity(body, responseHeaders, status, request);
     }
