@@ -4,9 +4,9 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 public class SubscriptionLinks {
 
-    private final SubscriptionMailProperties properties;
+    private final SubscriptionUrlProperties properties;
 
-    SubscriptionLinks(SubscriptionMailProperties properties) {
+    SubscriptionLinks(SubscriptionUrlProperties properties) {
         this.properties = properties;
     }
 

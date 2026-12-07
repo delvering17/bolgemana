@@ -5,9 +5,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.net.URI;
 
 @ConfigurationProperties("bolgemana.subscription")
-public record SubscriptionMailProperties(String sender, URI apiBaseUrl, URI frontendBaseUrl) {
+public record SubscriptionUrlProperties(URI apiBaseUrl, URI frontendBaseUrl) {
 
-    public SubscriptionMailProperties {
+    public SubscriptionUrlProperties {
         validateBaseUrl(apiBaseUrl, "PUBLIC_API_BASE_URL");
         validateBaseUrl(frontendBaseUrl, "FRONTEND_BASE_URL");
     }

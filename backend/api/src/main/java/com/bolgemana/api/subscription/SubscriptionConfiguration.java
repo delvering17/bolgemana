@@ -1,6 +1,6 @@
 package com.bolgemana.api.subscription;
 
-import com.bolgemana.notification.SubscriptionMailProperties;
+import com.bolgemana.notification.SubscriptionUrlProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
@@ -12,16 +12,16 @@ import java.net.URI;
 @EnableConfigurationProperties(SubscriptionProperties.class)
 class SubscriptionConfiguration implements WebMvcConfigurer {
 
-    private final SubscriptionMailProperties properties;
+    private final SubscriptionUrlProperties urls;
 
-    SubscriptionConfiguration(SubscriptionMailProperties properties) {
-        this.properties = properties;
+    SubscriptionConfiguration(SubscriptionUrlProperties urls) {
+        this.urls = urls;
     }
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        if (properties.hasFrontend()) {
-            URI frontend = properties.frontendBaseUrl();
+        if (urls.hasFrontend()) {
+            URI frontend = urls.frontendBaseUrl();
             registry.addMapping("/api/**")
                     .allowedOrigins(frontend.getScheme() + "://" + frontend.getRawAuthority())
                     .allowedMethods("GET", "POST", "PUT");

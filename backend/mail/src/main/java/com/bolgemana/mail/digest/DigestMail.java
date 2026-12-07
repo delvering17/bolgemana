@@ -1,6 +1,6 @@
 package com.bolgemana.mail.digest;
 
-import com.bolgemana.domain.UpdateSummary;
+import com.bolgemana.mail.digest.DigestToolUpdates.DigestUpdate;
 import com.bolgemana.notification.HtmlMailSender;
 import com.bolgemana.notification.SubscriptionLinks;
 import org.springframework.stereotype.Component;
@@ -21,7 +21,8 @@ class DigestMail {
         this.links = links;
     }
 
-    void send(LocalDate date, String email, String manageToken, List<ToolSection> sections) {
+    void send(LocalDate date, String email, String manageToken, List<DigestToolUpdates> updates) {
+        List<ToolSection> sections = updates.stream().map(ToolSection::from).toList();
         mail.send(email, "볼게많아 · " + date + " 업데이트", "daily-digest", Map.of(
                 "date", date,
                 "sections", sections,
@@ -30,17 +31,22 @@ class DigestMail {
     }
 
     record ToolSection(String toolName, List<UpdateEntry> entries) {
+
+        static ToolSection from(DigestToolUpdates toolUpdates) {
+            List<UpdateEntry> entries = toolUpdates.updates().stream().map(UpdateEntry::from).toList();
+            return new ToolSection(toolUpdates.toolName(), entries);
+        }
     }
 
     record UpdateEntry(String title, List<String> bullets, String sourceUrl) {
 
-        static UpdateEntry from(UpdateSummary summary) {
-            List<String> bullets = summary.getContent().lines()
+        static UpdateEntry from(DigestUpdate update) {
+            List<String> bullets = update.content().lines()
                     .map(String::strip)
                     .filter(line -> !line.isEmpty())
                     .map(line -> line.startsWith("- ") ? line.substring(2) : line)
                     .toList();
-            return new UpdateEntry(summary.getTitle(), bullets, webLink(summary.getSourceUrl()));
+            return new UpdateEntry(update.title(), bullets, webLink(update.sourceUrl()));
         }
 
         private static String webLink(String value) {

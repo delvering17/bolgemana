@@ -1,5 +1,6 @@
 package com.bolgemana.notification;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.thymeleaf.context.Context;
@@ -13,19 +14,20 @@ public class HtmlMailSender {
 
     private final JavaMailSender mailSender;
     private final SpringTemplateEngine templateEngine;
-    private final SubscriptionMailProperties properties;
+    private final String fromAddress;
 
-    HtmlMailSender(JavaMailSender mailSender, SpringTemplateEngine templateEngine, SubscriptionMailProperties properties) {
+    HtmlMailSender(JavaMailSender mailSender, SpringTemplateEngine templateEngine,
+                   @Value("${bolgemana.subscription.sender:}") String fromAddress) {
         this.mailSender = mailSender;
         this.templateEngine = templateEngine;
-        this.properties = properties;
+        this.fromAddress = fromAddress;
     }
 
     public void send(String email, String subject, String template, Map<String, Object> variables) {
         String html = templateEngine.process(template, new Context(Locale.KOREAN, variables));
         mailSender.send(message -> {
             var helper = new MimeMessageHelper(message, StandardCharsets.UTF_8.name());
-            helper.setFrom(properties.sender());
+            helper.setFrom(fromAddress);
             helper.setTo(email);
             helper.setSubject(subject);
             helper.setText(html, true);

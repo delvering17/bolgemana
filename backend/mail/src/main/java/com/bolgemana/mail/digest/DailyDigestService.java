@@ -10,6 +10,7 @@ import com.bolgemana.domain.Tool;
 import com.bolgemana.domain.ToolRepository;
 import com.bolgemana.domain.UpdateSummary;
 import com.bolgemana.domain.UpdateSummaryRepository;
+import com.bolgemana.mail.digest.DigestToolUpdates.DigestUpdate;
 import com.bolgemana.time.KoreanTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -96,21 +97,21 @@ class DailyDigestService {
         Map<Long, Tool> toolsById = tools.findAllById(updatesByTool.keySet()).stream()
                 .collect(Collectors.toMap(Tool::getId, Function.identity()));
         List<Long> summaryIds = new ArrayList<>();
-        List<DigestMail.ToolSection> sections = new ArrayList<>();
+        List<DigestToolUpdates> selectedUpdates = new ArrayList<>();
         for (Map.Entry<Long, List<UpdateSummary>> toolUpdates : updatesByTool.entrySet()) {
             Tool tool = toolsById.get(toolUpdates.getKey());
             if (tool == null) {
                 continue;
             }
 
-            List<DigestMail.UpdateEntry> updates = new ArrayList<>();
+            List<DigestUpdate> updates = new ArrayList<>();
             for (UpdateSummary summary : toolUpdates.getValue()) {
                 summaryIds.add(summary.getId());
-                updates.add(DigestMail.UpdateEntry.from(summary));
+                updates.add(new DigestUpdate(summary.getTitle(), summary.getContent(), summary.getSourceUrl()));
             }
-            sections.add(new DigestMail.ToolSection(tool.getDisplayName(), updates));
+            selectedUpdates.add(new DigestToolUpdates(tool.getDisplayName(), updates));
         }
-        if (sections.isEmpty()) {
+        if (selectedUpdates.isEmpty()) {
             return Optional.empty();
         }
 
@@ -120,12 +121,12 @@ class DailyDigestService {
             delivery.retry(summaryIds);
         }
 
-        return Optional.of(new PendingDigestEmail(delivery.getId(), subscriber.getEmail(), subscriber.getManageToken(), sections));
+        return Optional.of(new PendingDigestEmail(delivery.getId(), subscriber.getEmail(), subscriber.getManageToken(), selectedUpdates));
     }
 
     private void sendEmail(PendingDigestEmail email, LocalDate date) {
         try {
-            mail.send(date, email.recipient(), email.manageToken(), email.sections());
+            mail.send(date, email.recipient(), email.manageToken(), email.updates());
         } catch (RuntimeException e) {
             transactions.executeWithoutResult(status -> deliveries.findById(email.deliveryId()).orElseThrow()
                     .failed(e.getClass().getSimpleName()));
@@ -136,6 +137,6 @@ class DailyDigestService {
     }
 
     private record PendingDigestEmail(Long deliveryId, String recipient, String manageToken,
-                                      List<DigestMail.ToolSection> sections) {
+                                      List<DigestToolUpdates> updates) {
     }
 }
