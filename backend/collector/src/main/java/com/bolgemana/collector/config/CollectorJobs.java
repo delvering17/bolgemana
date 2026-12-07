@@ -1,0 +1,39 @@
+package com.bolgemana.collector.config;
+
+import com.bolgemana.collector.application.ToolUpdateCollectService;
+import com.bolgemana.collector.application.ToolUpdateFacade;
+import com.bolgemana.time.KoreanTime;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
+
+@Configuration(proxyBeanMethods = false)
+@EnableScheduling
+class CollectorJobs {
+
+    private final ToolUpdateFacade facade;
+
+    CollectorJobs(ToolUpdateFacade facade) {
+        this.facade = facade;
+    }
+
+    @Scheduled(cron = "${bolgemana.collector.cron:-}", zone = KoreanTime.ZONE_NAME)
+    void collectAndSummarize() {
+        facade.run();
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "bolgemana.collector.run-once", havingValue = "true")
+    ApplicationRunner collectorRunOnce() {
+        return args -> facade.run();
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "bolgemana.collector.collect-only", havingValue = "true")
+    ApplicationRunner collectOnly(ToolUpdateCollectService collector) {
+        return args -> collector.collect();
+    }
+}

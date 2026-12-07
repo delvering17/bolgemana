@@ -74,8 +74,8 @@ class ToolUpdateFacadeTest {
         @DisplayName("GitHub 릴리즈를 수집하고 프롬프트와 응답 변환을 거쳐 DB에 저장한다")
         void collectsSummarizesAndStoresGithubRelease() {
             toolRepository.save(ToolFixture.of("codex", "Codex"));
-            toolRepository.save(Tool.create("antigravity", "Antigravity", SourceType.HTML_CHANGELOG,
-                    "https://antigravity.google/docs/changelog", LocalDateTime.of(2026, 12, 1, 10, 0)));
+            toolRepository.save(Tool.create("unsupported-html", "Unsupported", SourceType.HTML_CHANGELOG,
+                    "https://example.test/changelog", LocalDateTime.of(2026, 12, 1, 10, 0)));
             var release = GithubReleaseResponseFixture.official();
             given(githubReleaseClient.getReleases(any(URI.class), isNull()))
                     .willReturn(ResponseEntity.ok(List.of(release)));

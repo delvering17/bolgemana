@@ -30,9 +30,9 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
-class GithubReleaseSummarizerTest {
+class ReleaseNoteSummarizerTest {
 
-    private GithubReleaseSummarizer summarizer;
+    private ReleaseNoteSummarizer summarizer;
 
     @Mock
     private ChatModel chatModel;
@@ -40,10 +40,10 @@ class GithubReleaseSummarizerTest {
     @BeforeEach
     void setUp() {
         given(chatModel.getOptions()).willReturn(OpenAiChatOptions.builder().model("gpt-4o-mini").maxRetries(0).build());
-        summarizer = new GithubReleaseSummarizer(
+        summarizer = new ReleaseNoteSummarizer(
                 ChatClient.builder(chatModel),
-                new ClassPathResource("prompts/github-release-summary-prompt.st"),
-                new ClassPathResource("prompts/github-release-summary-user-prompt.st"));
+                new ClassPathResource("prompts/release-note-summary-prompt.st"),
+                new ClassPathResource("prompts/release-note-summary-user-prompt.st"));
     }
 
     @Nested

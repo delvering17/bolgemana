@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class UpdateSummarizerTest {
 
     @Autowired
-    private GithubReleaseSummarizer summarizer;
+    private ReleaseNoteSummarizer summarizer;
 
     private final Logger log = LoggerFactory.getLogger(this.getClass());
 

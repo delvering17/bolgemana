@@ -16,7 +16,7 @@ public class ToolUpdateFacade {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    public void run() {
+    public synchronized void run() {
         toolUpdateCollectService.collect();
         updateSummarizeService.summarize();
     }

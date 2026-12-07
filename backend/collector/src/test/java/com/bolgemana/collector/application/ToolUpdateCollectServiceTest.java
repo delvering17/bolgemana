@@ -1,9 +1,11 @@
 package com.bolgemana.collector.application;
 
 import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
+import com.bolgemana.collector.infrastructure.ChangelogClient;
 import com.bolgemana.collector.infrastructure.GithubReleaseClient;
 import com.bolgemana.collector.infrastructure.dto.GithubReleaseResponse;
 import com.bolgemana.collector.support.fixture.GithubReleaseResponseFixture;
+import com.bolgemana.collector.support.fixture.ChangelogFixture;
 import com.bolgemana.collector.support.fixture.ToolFixture;
 import com.bolgemana.domain.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,8 +16,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.client.RestClientException;
 
 import java.net.URI;
 import java.time.LocalDateTime;
@@ -45,6 +50,9 @@ class ToolUpdateCollectServiceTest {
     @MockitoBean(enforceOverride = true)
     private GithubReleaseClient githubReleaseClient;
 
+    @MockitoBean(enforceOverride = true)
+    private ChangelogClient changelogClient;
+
     @BeforeEach
     void setUp() {
         updateSummaryRepository.deleteAllInBatch();
@@ -54,6 +62,31 @@ class ToolUpdateCollectServiceTest {
 
     @Nested
     class Collect {
+        @Test
+        @DisplayName("GitHub 요청이 실패해도 다음 공식 변경 이력은 커밋한다")
+        void isolatesSourceFailure() {
+            var github = toolRepository.save(ToolFixture.of("codex", "Codex"));
+            var changelogUri = URI.create("https://ai.google.dev/gemini-api/docs/changelog");
+            var changelog = toolRepository.save(Tool.create("gemini-api", "Gemini API", SourceType.HTML_CHANGELOG,
+                    changelogUri.toString(), LocalDateTime.of(2026, 12, 1, 0, 0)));
+            given(githubReleaseClient.getReleases(any(URI.class), nullable(String.class)))
+                    .willThrow(new RestClientException("GitHub temporarily unavailable"));
+            given(changelogClient.get(changelogUri, null)).willAnswer(invocation -> {
+                assertThat(TransactionSynchronizationManager.getResourceMap()).isEmpty();
+                return ResponseEntity.ok().eTag("\"gemini-etag\"").contentType(MediaType.valueOf("text/markdown"))
+                        .body(ChangelogFixture.GEMINI_MARKDOWN);
+            });
+
+            toolUpdateCollectService.collect();
+
+            assertThat(rawUpdateRepository.findAll())
+                    .extracting(RawUpdate::getExternalId, RawUpdate::getToolId)
+                    .containsExactlyInAnyOrder(
+                            tuple("2026-12-04", changelog.getId()), tuple("2026-11-30", changelog.getId()));
+            assertThat(toolRepository.findById(github.getId()).orElseThrow().getEtag()).isNull();
+            assertThat(toolRepository.findById(changelog.getId()).orElseThrow().getEtag()).isEqualTo("\"gemini-etag\"");
+        }
+
         @Test
         @DisplayName("활성화된 툴만 조회하여 업데이트를 수집 후 저장하고 Etag를 수정한다")
         void collect() {

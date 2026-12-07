@@ -11,6 +11,7 @@ dependencies {
 
     implementation("org.springframework.boot:spring-boot-starter-restclient")
     implementation("org.springframework.ai:spring-ai-starter-model-openai")
+    implementation("org.jsoup:jsoup:1.24.1")
     testImplementation("org.springframework.boot:spring-boot-starter-restclient-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

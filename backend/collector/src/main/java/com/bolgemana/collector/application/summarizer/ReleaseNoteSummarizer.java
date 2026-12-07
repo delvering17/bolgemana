@@ -15,17 +15,17 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 
 @Component
-public class GithubReleaseSummarizer implements UpdateSummarizer {
+public class ReleaseNoteSummarizer implements UpdateSummarizer {
 
     private final ChatClient chatClient;
     private final Resource userPrompt;
     private final BeanOutputConverter<SummarizeResult> outputConverter =
             new BeanOutputConverter<>(SummarizeResult.class);
 
-    public GithubReleaseSummarizer(
+    public ReleaseNoteSummarizer(
             ChatClient.Builder chatClientBuilder,
-            @Value("classpath:/prompts/github-release-summary-prompt.st") Resource systemPrompt,
-            @Value("classpath:/prompts/github-release-summary-user-prompt.st") Resource userPrompt
+            @Value("classpath:/prompts/release-note-summary-prompt.st") Resource systemPrompt,
+            @Value("classpath:/prompts/release-note-summary-user-prompt.st") Resource userPrompt
     ) {
         this.chatClient = chatClientBuilder
                 .defaultSystem(systemPrompt)

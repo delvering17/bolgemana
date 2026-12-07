@@ -3,7 +3,7 @@ spring:
     name: bolgemana-api-test
 
   datasource:
-    url: jdbc:mysql://localhost:13306/bolgemana_test?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    url: jdbc:mysql://localhost:13306/bolgemana_test?connectionTimeZone=Asia/Seoul&characterEncoding=UTF-8
     username: ${DB_USERNAME:bolgemana}
     password: ${DB_PASSWORD:bolgemana}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -15,6 +15,7 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        type.java_time_use_direct_jdbc: true
     show-sql: true
 
   flyway:
