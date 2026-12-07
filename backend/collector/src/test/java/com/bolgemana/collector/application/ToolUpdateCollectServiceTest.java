@@ -63,6 +63,29 @@ class ToolUpdateCollectServiceTest {
     @Nested
     class Collect {
         @Test
+        @DisplayName("이미 수집한 날짜의 변경 이력에 추가된 본문만 한 번 저장한다")
+        void savesOnlyNewChangelogContent() {
+            URI uri = URI.create("https://ai.google.dev/gemini-api/docs/changelog");
+            toolRepository.save(Tool.create("gemini-api", "Gemini API", SourceType.HTML_CHANGELOG, uri.toString(),
+                    LocalDateTime.of(2026, 12, 1, 0, 0)));
+            MediaType markdown = MediaType.valueOf("text/markdown");
+            given(changelogClient.get(uri, null)).willReturn(ResponseEntity.ok().eTag("\"initial\"")
+                    .contentType(markdown).body(ChangelogFixture.GEMINI_INITIAL_MARKDOWN));
+            given(changelogClient.get(uri, "\"initial\"")).willReturn(ResponseEntity.ok().eTag("\"revised\"")
+                    .contentType(markdown).body(ChangelogFixture.GEMINI_MARKDOWN));
+            given(changelogClient.get(uri, "\"revised\"")).willReturn(ResponseEntity.ok().eTag("\"same-content\"")
+                    .contentType(markdown).body(ChangelogFixture.GEMINI_MARKDOWN));
+
+            toolUpdateCollectService.collect();
+            toolUpdateCollectService.collect();
+            toolUpdateCollectService.collect();
+
+            assertThat(rawUpdateRepository.findAll()).extracting(RawUpdate::getRawBody)
+                    .containsExactlyInAnyOrder("* **Caching change**. Updated caching behavior.",
+                            "* Historical change.", "* **API change**. Added a feature to the API.");
+        }
+
+        @Test
         @DisplayName("GitHub 요청이 실패해도 다음 공식 변경 이력은 커밋한다")
         void isolatesSourceFailure() {
             Tool github = toolRepository.save(ToolFixture.of("codex", "Codex"));

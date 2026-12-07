@@ -29,21 +29,24 @@ public final class ChangelogFixture {
             </main>
             """;
 
-    public static final String GEMINI_MARKDOWN = """
+    public static final String GEMINI_INITIAL_MARKDOWN = """
             # Release notes
 
             ## December 4, 2026  {% id="12-04-2026" %}
 
             * **Caching change**. Updated caching behavior.
 
-            ## December 4, 2026  {% id="12-04-2026-addendum" %}
-
-            * **API change**. Added a feature to the API.
-
             ## November 30, 2026  {% id="11-30-2026" %}
 
             * Historical change.
             """;
+
+    public static final String GEMINI_MARKDOWN = GEMINI_INITIAL_MARKDOWN.replace("## November 30", """
+            ## December 4, 2026  {% id="12-04-2026-addendum" %}
+
+            * **API change**. Added a feature to the API.
+
+            ## November 30""");
 
     public static final String CLAUDE_HTML = """
             <main>

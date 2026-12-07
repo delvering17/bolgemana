@@ -18,6 +18,12 @@ public interface RawUpdateRepository extends JpaRepository<RawUpdate, Long> {
     @Query("select r.externalId from RawUpdate r where r.toolId = :toolId and r.externalId in :externalIds")
     Set<String> findAllExistingIds(@Param("toolId") Long toolId, @Param("externalIds") List<String> externalIds);
 
+    @Query("""
+            select r from RawUpdate r
+            where r.toolId = :toolId and substring(r.externalId, 1, 10) in :dates
+            """)
+    List<RawUpdate> findDatedChangelogHistory(@Param("toolId") Long toolId, @Param("dates") List<String> dates);
+
     @Transactional(readOnly = true)
     @Query("""
             select r.id from RawUpdate r
