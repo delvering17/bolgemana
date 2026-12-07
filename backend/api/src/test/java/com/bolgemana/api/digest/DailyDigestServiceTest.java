@@ -82,23 +82,26 @@ class DailyDigestServiceTest {
         @Test
         @DisplayName("지정한 날짜에 구독 중인 툴의 내용 있는 요약만 한 번 발송한다")
         void sendsOnlySubscribedUpdates() throws Exception {
-            var active = addSubscriber("active", codex);
-            addSubscriber("empty", claude);
-            var unsubscribed = addSubscriber("unsubscribed", codex);
+            Subscriber active = addSubscriber("active", codex);
+            selections.save(new SubscriberTool(active.getId(), claude.getId()));
+            Tool gemini = saveTool("gemini", "Gemini");
+            addSubscriber("empty", gemini);
+            Subscriber unsubscribed = addSubscriber("unsubscribed", codex);
             unsubscribed.unsubscribe(KST_MIDNIGHT);
             subscribers.save(unsubscribed);
             var pending = Subscriber.create("pending@example.test", "pending-token", KST_MIDNIGHT);
             subscribers.save(pending);
             selections.save(new SubscriberTool(pending.getId(), codex.getId()));
 
-            var update = saveUpdate(codex, "Codex 신규 기능", "- 한국어 변경 사항 <script> 테스트", KST_MIDNIGHT);
-            saveUpdate(claude, "본문 없는 요약", "", KST_MIDNIGHT);
+            UpdateSummary update = saveUpdate(codex, "Codex 신규 기능", "- 한국어 변경 사항 <script> 테스트", KST_MIDNIGHT);
+            UpdateSummary claudeUpdate = saveUpdate(claude, "Claude 변경 사항", "- 설정이 추가됐다.", KST_MIDNIGHT);
+            saveUpdate(gemini, "본문 없는 요약", "", KST_MIDNIGHT);
             saveUpdate(codex, "어제 요약", "- 제외 대상", KST_MIDNIGHT.minusSeconds(1));
 
-            var beforeSend = KoreanTime.now();
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(1, 0, 0));
-            var afterSend = KoreanTime.now();
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(0, 1, 0));
+            LocalDateTime beforeSend = KoreanTime.now();
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0));
+            LocalDateTime afterSend = KoreanTime.now();
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 1, 0));
 
             var preparator = ArgumentCaptor.forClass(MimeMessagePreparator.class);
             verify(smtp).send(preparator.capture());
@@ -107,7 +110,7 @@ class DailyDigestServiceTest {
             assertThat(message.getAllRecipients()).hasSize(1);
             assertThat(message.getAllRecipients()[0].toString()).isEqualTo("active@example.test");
             assertThat(message.getContent().toString())
-                    .contains("Codex 신규 기능", "&lt;script&gt;", "https://frontend.example.test/manage?token=active-token",
+                    .contains("Codex 신규 기능", "Claude 변경 사항", "&lt;script&gt;", "https://frontend.example.test/manage?token=active-token",
                             "https://frontend.example.test/unsubscribe?token=active-token")
                     .doesNotContain("본문 없는 요약", "어제 요약", "<script>");
 
@@ -115,24 +118,25 @@ class DailyDigestServiceTest {
                     .allSatisfy(delivery -> assertThat(delivery.getSentAt()).isBetween(beforeSend, afterSend))
                     .extracting(DailyMailDelivery::getSubscriberId, DailyMailDelivery::getDigestDate,
                             DailyMailDelivery::getStatus, DailyMailDelivery::getSummaryIds)
-                    .containsExactly(tuple(active.getId(), DIGEST_DATE, DeliveryStatus.SENT, List.of(update.getId())));
+                    .containsExactly(tuple(active.getId(), DIGEST_DATE, DeliveryStatus.SENT,
+                            List.of(update.getId(), claudeUpdate.getId())));
         }
 
         @Test
         @DisplayName("SMTP 실패를 별도 저장하고 실패한 구독자만 다시 시도한다")
         void retriesOnlyFailedDelivery() {
-            var first = addSubscriber("first", codex);
-            var second = addSubscriber("second", codex);
+            Subscriber first = addSubscriber("first", codex);
+            Subscriber second = addSubscriber("second", codex);
             saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
             doThrow(new MailSendException("SMTP failure")).doNothing().when(smtp)
                     .send(any(MimeMessagePreparator.class));
 
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(1, 0, 1));
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 1));
             assertThat(deliveries.findBySubscriberIdAndDigestDate(first.getId(), DIGEST_DATE)).get()
                     .extracting(DailyMailDelivery::getStatus, DailyMailDelivery::getLastError)
                     .containsExactly(DeliveryStatus.FAILED, "MailSendException");
 
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(1, 1, 0));
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0));
             assertThat(deliveries.findAll())
                     .extracting(DailyMailDelivery::getSubscriberId, DailyMailDelivery::getStatus,
                             DailyMailDelivery::getRetryCount, DailyMailDelivery::getLastError)
@@ -144,11 +148,11 @@ class DailyDigestServiceTest {
         @Test
         @DisplayName("이미 선점된 발송은 SMTP를 다시 호출하지 않는다")
         void skipsPendingAttempt() {
-            var subscriber = addSubscriber("claimed", codex);
-            var update = saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+            Subscriber subscriber = addSubscriber("claimed", codex);
+            UpdateSummary update = saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
             deliveries.save(DailyMailDelivery.claim(subscriber.getId(), DIGEST_DATE, List.of(update.getId()), KST_MIDNIGHT));
 
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(0, 1, 0));
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 1, 0));
             org.mockito.Mockito.verifyNoInteractions(smtp);
         }
     }
@@ -166,7 +170,7 @@ class DailyDigestServiceTest {
     }
 
     private UpdateSummary saveUpdate(Tool tool, String title, String content, LocalDateTime when) {
-        var raw = rawUpdates.save(RawUpdate.create(tool.getId(), title, "a".repeat(64), title, null, content,
+        RawUpdate raw = rawUpdates.save(RawUpdate.create(tool.getId(), title, "a".repeat(64), title, null, content,
                 "https://example.test/releases/detail", when, when));
         return summaries.save(UpdateSummary.create(raw, title, content, when));
     }

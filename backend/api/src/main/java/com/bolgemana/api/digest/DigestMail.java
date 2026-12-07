@@ -21,7 +21,7 @@ class DigestMail {
         this.links = links;
     }
 
-    void send(LocalDate date, String email, String manageToken, List<Section> sections) {
+    void send(LocalDate date, String email, String manageToken, List<ToolSection> sections) {
         mail.send(email, "볼게많아 · " + date + " 업데이트", "daily-digest", Map.of(
                 "date", date,
                 "sections", sections,
@@ -29,18 +29,18 @@ class DigestMail {
                 "unsubscribeUrl", links.unsubscribe(manageToken)));
     }
 
-    record Section(String toolName, List<Entry> entries) {
+    record ToolSection(String toolName, List<UpdateEntry> entries) {
     }
 
-    record Entry(String title, List<String> bullets, String sourceUrl) {
+    record UpdateEntry(String title, List<String> bullets, String sourceUrl) {
 
-        static Entry from(UpdateSummary summary) {
-            var bullets = summary.getContent().lines()
+        static UpdateEntry from(UpdateSummary summary) {
+            List<String> bullets = summary.getContent().lines()
                     .map(String::strip)
                     .filter(line -> !line.isEmpty())
                     .map(line -> line.startsWith("- ") ? line.substring(2) : line)
                     .toList();
-            return new Entry(summary.getTitle(), bullets, webLink(summary.getSourceUrl()));
+            return new UpdateEntry(summary.getTitle(), bullets, webLink(summary.getSourceUrl()));
         }
 
         private static String webLink(String value) {

@@ -3,6 +3,7 @@ package com.bolgemana.api.digest;
 import com.bolgemana.domain.DailyMailDelivery;
 import com.bolgemana.domain.DailyMailDeliveryRepository;
 import com.bolgemana.domain.DeliveryStatus;
+import com.bolgemana.domain.Subscriber;
 import com.bolgemana.domain.SubscriberRepository;
 import com.bolgemana.domain.SubscriberStatus;
 import com.bolgemana.domain.Tool;
@@ -18,15 +19,17 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
 @Transactional(propagation = Propagation.NEVER)
-public class DailyDigestService {
+class DailyDigestService {
 
     private static final Logger log = LoggerFactory.getLogger(DailyDigestService.class);
 
@@ -48,83 +51,94 @@ public class DailyDigestService {
         this.mail = mail;
     }
 
-    public Result sendToday() {
+    public DigestSendSummary sendToday() {
         return sendFor(KoreanTime.today());
     }
 
-    public Result sendFor(LocalDate date) {
+    public DigestSendSummary sendFor(LocalDate date) {
         int sent = 0;
         int skipped = 0;
         int failed = 0;
         for (Long subscriberId : subscribers.findDigestRecipientIds(date)) {
             try {
-                var draft = transactions.execute(status -> claim(subscriberId, date));
-                if (draft.isEmpty()) {
+                Optional<PendingDigestEmail> pendingEmail = transactions.execute(status -> claimDelivery(subscriberId, date));
+                if (pendingEmail.isEmpty()) {
                     skipped++;
-                } else {
-                    send(draft.orElseThrow(), date);
-                    sent++;
+                    continue;
                 }
+                sendEmail(pendingEmail.orElseThrow(), date);
+                sent++;
             } catch (RuntimeException e) {
                 failed++;
                 log.warn("[다이제스트] 구독자 발송 처리 실패 subscriberId={}, date={}, reason={}",
                         subscriberId, date, e.getClass().getSimpleName());
             }
         }
-        return new Result(sent, skipped, failed);
+        return new DigestSendSummary(sent, skipped, failed);
     }
 
-    private Optional<Draft> claim(Long subscriberId, LocalDate date) {
+    private Optional<PendingDigestEmail> claimDelivery(Long subscriberId, LocalDate date) {
         // 같은 구독자의 발송 선점과 구독 변경을 한 행에서 직렬화한다.
-        var subscriber = subscribers.findByIdForUpdate(subscriberId).orElse(null);
+        Subscriber subscriber = subscribers.findByIdForUpdate(subscriberId).orElse(null);
         if (subscriber == null || subscriber.getStatus() != SubscriberStatus.ACTIVE) {
             return Optional.empty();
         }
 
-        var delivery = deliveries.findBySubscriberIdAndDigestDate(subscriberId, date).orElse(null);
+        DailyMailDelivery delivery = deliveries.findBySubscriberIdAndDigestDate(subscriberId, date).orElse(null);
         if (delivery != null && delivery.getStatus() != DeliveryStatus.FAILED) {
             return Optional.empty();
         }
 
-        var entriesByTool = summaries.findDigestEntries(subscriberId, date).stream()
+        Map<Long, List<UpdateSummary>> updatesByTool = summaries.findDigestEntries(subscriberId, date).stream()
                 .filter(entry -> !entry.getContent().isBlank())
                 .collect(Collectors.groupingBy(UpdateSummary::getToolId, LinkedHashMap::new, Collectors.toList()));
-        var toolsById = tools.findAllById(entriesByTool.keySet()).stream()
-                .collect(Collectors.toMap(Tool::getId, Function.identity()));
-        entriesByTool.keySet().retainAll(toolsById.keySet());
-        if (entriesByTool.isEmpty()) {
+        if (updatesByTool.isEmpty()) {
             return Optional.empty();
         }
 
-        var summaryIds = entriesByTool.values().stream().flatMap(List::stream).map(UpdateSummary::getId).toList();
+        Map<Long, Tool> toolsById = tools.findAllById(updatesByTool.keySet()).stream()
+                .collect(Collectors.toMap(Tool::getId, Function.identity()));
+        List<Long> summaryIds = new ArrayList<>();
+        List<DigestMail.ToolSection> sections = new ArrayList<>();
+        for (Map.Entry<Long, List<UpdateSummary>> toolUpdates : updatesByTool.entrySet()) {
+            Tool tool = toolsById.get(toolUpdates.getKey());
+            if (tool == null) {
+                continue;
+            }
+
+            List<DigestMail.UpdateEntry> updates = new ArrayList<>();
+            for (UpdateSummary summary : toolUpdates.getValue()) {
+                summaryIds.add(summary.getId());
+                updates.add(DigestMail.UpdateEntry.from(summary));
+            }
+            sections.add(new DigestMail.ToolSection(tool.getDisplayName(), updates));
+        }
+        if (sections.isEmpty()) {
+            return Optional.empty();
+        }
+
         if (delivery == null) {
             delivery = deliveries.save(DailyMailDelivery.claim(subscriberId, date, summaryIds, KoreanTime.now()));
         } else {
             delivery.retry(summaryIds);
         }
 
-        var sections = entriesByTool.entrySet().stream()
-                .map(entry -> new DigestMail.Section(toolsById.get(entry.getKey()).getDisplayName(),
-                        entry.getValue().stream().map(DigestMail.Entry::from).toList()))
-                .toList();
-        return Optional.of(new Draft(delivery.getId(), subscriber.getEmail(), subscriber.getManageToken(), sections));
+        return Optional.of(new PendingDigestEmail(delivery.getId(), subscriber.getEmail(), subscriber.getManageToken(), sections));
     }
 
-    private void send(Draft draft, LocalDate date) {
+    private void sendEmail(PendingDigestEmail email, LocalDate date) {
         try {
-            mail.send(date, draft.email(), draft.manageToken(), draft.sections());
+            mail.send(date, email.recipient(), email.manageToken(), email.sections());
         } catch (RuntimeException e) {
-            transactions.executeWithoutResult(status -> deliveries.findById(draft.deliveryId()).orElseThrow()
+            transactions.executeWithoutResult(status -> deliveries.findById(email.deliveryId()).orElseThrow()
                     .failed(e.getClass().getSimpleName()));
             throw e;
         }
-        transactions.executeWithoutResult(status -> deliveries.findById(draft.deliveryId()).orElseThrow()
+        transactions.executeWithoutResult(status -> deliveries.findById(email.deliveryId()).orElseThrow()
                 .sent(KoreanTime.now()));
     }
 
-    public record Result(int sent, int skipped, int failed) {
-    }
-
-    private record Draft(Long deliveryId, String email, String manageToken, List<DigestMail.Section> sections) {
+    private record PendingDigestEmail(Long deliveryId, String recipient, String manageToken,
+                                      List<DigestMail.ToolSection> sections) {
     }
 }

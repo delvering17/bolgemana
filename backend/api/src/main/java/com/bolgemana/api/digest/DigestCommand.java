@@ -20,9 +20,9 @@ class DigestCommand {
     ApplicationRunner digestRunOnce(DailyDigestService digest, Environment environment) {
         return args -> {
             String date = environment.getProperty("bolgemana.digest.date");
-            var result = date == null ? digest.sendToday() : digest.sendFor(LocalDate.parse(date));
-            log.info("[다이제스트] 발송 결과 {}", result);
-            if (result.failed() > 0) {
+            DigestSendSummary sendSummary = date == null ? digest.sendToday() : digest.sendFor(LocalDate.parse(date));
+            log.info("[다이제스트] 발송 결과 {}", sendSummary);
+            if (sendSummary.failedCount() > 0) {
                 throw new IllegalStateException("일부 다이제스트 발송에 실패했습니다.");
             }
         };
