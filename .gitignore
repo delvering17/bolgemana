@@ -15,6 +15,6 @@ Thumbs.db
 **/application-secret.yml
 **/application-secret.yaml
 
-# Frontend (future)
+# Frontend
 frontend/node_modules/
 frontend/dist/
