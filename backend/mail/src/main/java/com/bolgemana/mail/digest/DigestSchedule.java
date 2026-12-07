@@ -1,13 +1,15 @@
-package com.bolgemana.api.digest;
+package com.bolgemana.mail.digest;
 
 import com.bolgemana.time.KoreanTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "bolgemana.digest.run-once", havingValue = "false", matchIfMissing = true)
 @EnableScheduling
 class DigestSchedule {
 

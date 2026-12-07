@@ -1,0 +1,37 @@
+spring:
+  application:
+    name: bolgemana-mail
+
+  main:
+    web-application-type: none
+
+  datasource:
+    url: jdbc:mysql://localhost:13306/bolgemana?connectionTimeZone=Asia/Seoul&characterEncoding=UTF-8
+    username: ${DB_USERNAME:bolgemana}
+    password: ${DB_PASSWORD:bolgemana}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+        type.java_time_use_direct_jdbc: true
+    show-sql: true
+
+  flyway:
+    enabled: false
+
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+
+bolgemana:
+  digest:
+    cron: "${DIGEST_CRON:0 10 9 * * *}"
+  subscription:
+    sender: ${SUBSCRIPTION_MAIL_FROM:no-reply@bolgemana.test}
+    api-base-url: ${PUBLIC_API_BASE_URL:http://localhost:8080}
+    frontend-base-url: ${FRONTEND_BASE_URL:}

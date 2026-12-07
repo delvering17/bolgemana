@@ -29,8 +29,6 @@ spring:
     port: ${MAIL_PORT:1025}
 
 bolgemana:
-  digest:
-    cron: "${DIGEST_CRON:0 10 9 * * *}"
   subscription:
     verification-ttl: ${SUBSCRIPTION_VERIFICATION_TTL:}
     sender: ${SUBSCRIPTION_MAIL_FROM:no-reply@bolgemana.test}

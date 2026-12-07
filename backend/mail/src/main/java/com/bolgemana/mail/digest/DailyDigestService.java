@@ -1,4 +1,4 @@
-package com.bolgemana.api.digest;
+package com.bolgemana.mail.digest;
 
 import com.bolgemana.domain.DailyMailDelivery;
 import com.bolgemana.domain.DailyMailDeliveryRepository;

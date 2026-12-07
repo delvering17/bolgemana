@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: bolgemana-mail-test
+
+  datasource:
+    url: jdbc:mysql://localhost:13306/bolgemana_test?connectionTimeZone=Asia/Seoul&characterEncoding=UTF-8
+    username: ${DB_USERNAME:bolgemana}
+    password: ${DB_PASSWORD:bolgemana}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+        type.java_time_use_direct_jdbc: true
+    show-sql: true
+
+  flyway:
+    enabled: true
+
+  mail:
+    host: localhost
+    port: 1025
