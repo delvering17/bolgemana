@@ -43,6 +43,9 @@ class DailyDigestServiceTest {
     private DailyDigestService digest;
 
     @Autowired
+    private DigestDeliveries digestDeliveries;
+
+    @Autowired
     private DailyMailDeliveryRepository deliveries;
 
     @Autowired
@@ -155,14 +158,47 @@ class DailyDigestServiceTest {
         }
 
         @Test
-        @DisplayName("이미 선점된 발송은 SMTP를 다시 호출하지 않는다")
+        @DisplayName("SMTP 호출 결과가 없는 이력은 확인 전까지 재발송하지 않는다")
         void skipsPendingAttempt() {
             Subscriber subscriber = addSubscriber("claimed", codex);
             UpdateSummary update = saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
-            deliveries.save(DailyMailDelivery.claim(subscriber.getId(), DIGEST_DATE, List.of(update.getId()), KST_MIDNIGHT));
+            DailyMailDelivery delivery = DailyMailDelivery.reserve(subscriber.getId(), DIGEST_DATE,
+                    List.of(update.getId()), KST_MIDNIGHT);
+            delivery.startSending(List.of(update.getId()));
+            deliveries.save(delivery);
 
             assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 1, 0));
             org.mockito.Mockito.verifyNoInteractions(smtp);
+        }
+
+        @Test
+        @DisplayName("SMTP 호출 전에 중단된 예약은 안전하게 이어서 발송한다")
+        void resumesReservation() {
+            Subscriber subscriber = addSubscriber("reserved", codex);
+            saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+            digestDeliveries.reserve(subscriber.getId(), DIGEST_DATE).orElseThrow();
+
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0));
+            verify(smtp).send(any(MimeMessagePreparator.class));
+        }
+
+        @Test
+        @DisplayName("SMTP 수락 여부를 확인한 건은 미수락으로 판정된 경우에만 다시 발송한다")
+        void retriesOnlyAfterConfirmedNonDelivery() {
+            Subscriber delivered = addSubscriber("delivered", codex);
+            Subscriber notDelivered = addSubscriber("not-delivered", codex);
+            saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+            DigestDeliveries.ReservedEmail accepted = digestDeliveries.reserve(delivered.getId(), DIGEST_DATE).orElseThrow();
+            DigestDeliveries.ReservedEmail rejected = digestDeliveries.reserve(notDelivered.getId(), DIGEST_DATE).orElseThrow();
+            assertThat(digestDeliveries.startSending(accepted)).isTrue();
+            assertThat(digestDeliveries.startSending(rejected)).isTrue();
+            assertThat(digestDeliveries.startSending(rejected)).isFalse();
+
+            digestDeliveries.reconcile(accepted.deliveryId(), true);
+            digestDeliveries.reconcile(rejected.deliveryId(), false);
+
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0));
+            verify(smtp).send(any(MimeMessagePreparator.class));
         }
     }
 

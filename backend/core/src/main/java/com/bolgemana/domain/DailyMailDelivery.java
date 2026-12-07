@@ -36,20 +36,27 @@ public class DailyMailDelivery {
     protected DailyMailDelivery() {
     }
 
-    public static DailyMailDelivery claim(Long subscriberId, LocalDate digestDate, List<Long> summaryIds, LocalDateTime now) {
-        var delivery = new DailyMailDelivery();
+    public static DailyMailDelivery reserve(Long subscriberId, LocalDate digestDate, List<Long> summaryIds, LocalDateTime now) {
+        DailyMailDelivery delivery = new DailyMailDelivery();
         delivery.subscriberId = subscriberId;
         delivery.digestDate = digestDate;
         delivery.deliveryType = DeliveryType.DIGEST;
-        delivery.status = DeliveryStatus.PENDING;
-        delivery.summaryIds = List.copyOf(summaryIds);
+        delivery.reserve(summaryIds);
         delivery.createdAt = now;
         return delivery;
     }
 
-    public void retry(List<Long> summaryIds) {
-        status = DeliveryStatus.PENDING;
+    public void reserve(List<Long> summaryIds) {
+        status = DeliveryStatus.RESERVED;
         this.summaryIds = List.copyOf(summaryIds);
+    }
+
+    public boolean startSending(List<Long> reservedSummaryIds) {
+        if (status != DeliveryStatus.RESERVED || !summaryIds.equals(reservedSummaryIds)) {
+            return false;
+        }
+        status = DeliveryStatus.PENDING;
+        return true;
     }
 
     public void sent(LocalDateTime now) {

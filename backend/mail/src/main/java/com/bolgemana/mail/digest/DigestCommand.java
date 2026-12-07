@@ -17,8 +17,15 @@ class DigestCommand {
 
     @Bean
     @ConditionalOnProperty(name = "bolgemana.digest.run-once", havingValue = "true")
-    ApplicationRunner digestRunOnce(DailyDigestService digest, Environment environment) {
+    ApplicationRunner digestRunOnce(DailyDigestService digest, DigestDeliveries deliveries, Environment environment) {
         return args -> {
+            Long deliveryId = environment.getProperty("bolgemana.digest.reconcile-delivery-id", Long.class);
+            if (deliveryId != null) {
+                boolean delivered = environment.getRequiredProperty("bolgemana.digest.delivered", Boolean.class);
+                deliveries.reconcile(deliveryId, delivered);
+                log.info("[다이제스트] 확인된 SMTP 결과 반영 deliveryId={}, delivered={}", deliveryId, delivered);
+                return;
+            }
             String date = environment.getProperty("bolgemana.digest.date");
             DigestSendSummary sendSummary = date == null ? digest.sendToday() : digest.sendFor(LocalDate.parse(date));
             log.info("[다이제스트] 발송 결과 {}", sendSummary);

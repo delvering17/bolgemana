@@ -51,7 +51,7 @@ class DigestMail {
 
         private static String webLink(String value) {
             try {
-                var uri = URI.create(value);
+                URI uri = URI.create(value);
                 return uri.getHost() != null && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))
                         ? value : null;
             } catch (IllegalArgumentException e) {
