@@ -40,10 +40,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {
-        "bolgemana.subscription.verification-ttl=PT1H",
-        "bolgemana.subscription.frontend-base-url=https://frontend.example.test"
-})
+@SpringBootTest(properties = "bolgemana.subscription.frontend-base-url=https://frontend.example.test")
 @AutoConfigureMockMvc
 class SubscriptionApiTest {
 
@@ -107,7 +104,7 @@ class SubscriptionApiTest {
             requestSubscription(EMAIL, codex).andExpect(status().isAccepted());
             String verifyToken = issuedVerificationToken();
             assertThat(subscriberColumn("verify_token", String.class)).hasSize(64).isNotEqualTo(verifyToken);
-            assertThat(subscriberColumn("verify_token_expires_at", LocalDateTime.class)).isEqualTo(NOW_KST.plusHours(1));
+            assertThat(subscriberColumn("verify_token_expires_at", LocalDateTime.class)).isEqualTo(NOW_KST.plusHours(24));
 
             mvc.perform(get(VERIFY).param("token", verifyToken))
                     .andExpect(status().isOk()).andExpect(content().string(containsString("구독 인증하기")));

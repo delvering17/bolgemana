@@ -160,7 +160,7 @@ class SubscriptionService {
 
     private Duration verificationTtl() {
         var ttl = properties.verificationTtl();
-        if (ttl == null || ttl.toSeconds() <= 0) {
+        if (ttl.toSeconds() <= 0) {
             throw new SubscriptionException(HttpStatus.SERVICE_UNAVAILABLE, "VERIFICATION_UNAVAILABLE",
                     "지금은 인증 메일을 발급할 수 없어요.");
         }

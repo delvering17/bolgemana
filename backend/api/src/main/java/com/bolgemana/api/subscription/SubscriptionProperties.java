@@ -4,11 +4,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.Objects;
 
 @ConfigurationProperties("bolgemana.subscription")
 record SubscriptionProperties(Duration verificationTtl, String sender, URI apiBaseUrl, URI frontendBaseUrl) {
 
     SubscriptionProperties {
+        verificationTtl = Objects.requireNonNullElse(verificationTtl, Duration.ofHours(24));
         validateBaseUrl(apiBaseUrl, "PUBLIC_API_BASE_URL");
         validateBaseUrl(frontendBaseUrl, "FRONTEND_BASE_URL");
     }
