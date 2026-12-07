@@ -1,15 +1,18 @@
 package com.bolgemana.api.subscription;
 
+import com.bolgemana.notification.HtmlMailSender;
+import com.bolgemana.notification.SubscriptionLinks;
 import org.springframework.stereotype.Component;
+
 import java.util.Map;
 
 @Component
 class VerificationMailer {
 
-    private final SubscriptionMail mail;
+    private final HtmlMailSender mail;
     private final SubscriptionLinks links;
 
-    VerificationMailer(SubscriptionMail mail, SubscriptionLinks links) {
+    VerificationMailer(HtmlMailSender mail, SubscriptionLinks links) {
         this.mail = mail;
         this.links = links;
     }

@@ -1,14 +1,12 @@
-package com.bolgemana.api.subscription;
+package com.bolgemana.notification;
 
-import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 
-@Component
 public class SubscriptionLinks {
 
-    private final SubscriptionProperties properties;
+    private final SubscriptionMailProperties properties;
 
-    SubscriptionLinks(SubscriptionProperties properties) {
+    SubscriptionLinks(SubscriptionMailProperties properties) {
         this.properties = properties;
     }
 

@@ -1,8 +1,8 @@
 package com.bolgemana.api.digest;
 
-import com.bolgemana.api.subscription.SubscriptionLinks;
-import com.bolgemana.api.subscription.SubscriptionMail;
 import com.bolgemana.domain.UpdateSummary;
+import com.bolgemana.notification.HtmlMailSender;
+import com.bolgemana.notification.SubscriptionLinks;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -13,10 +13,10 @@ import java.util.Map;
 @Component
 class DigestMail {
 
-    private final SubscriptionMail mail;
+    private final HtmlMailSender mail;
     private final SubscriptionLinks links;
 
-    DigestMail(SubscriptionMail mail, SubscriptionLinks links) {
+    DigestMail(HtmlMailSender mail, SubscriptionLinks links) {
         this.mail = mail;
         this.links = links;
     }

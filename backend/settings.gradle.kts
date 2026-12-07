@@ -1,3 +1,3 @@
 rootProject.name = "bolgemana"
 
-include("core", "collector", "api")
+include("core", "collector", "api", "mail-support")

@@ -1,5 +1,6 @@
 package com.bolgemana.api.subscription;
 
+import com.bolgemana.notification.SubscriptionMailProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
@@ -11,9 +12,9 @@ import java.net.URI;
 @EnableConfigurationProperties(SubscriptionProperties.class)
 class SubscriptionConfiguration implements WebMvcConfigurer {
 
-    private final SubscriptionProperties properties;
+    private final SubscriptionMailProperties properties;
 
-    SubscriptionConfiguration(SubscriptionProperties properties) {
+    SubscriptionConfiguration(SubscriptionMailProperties properties) {
         this.properties = properties;
     }
 
