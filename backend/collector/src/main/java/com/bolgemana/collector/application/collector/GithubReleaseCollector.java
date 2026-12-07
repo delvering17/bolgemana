@@ -64,12 +64,12 @@ public class GithubReleaseCollector implements UpdateCollector {
         String eTag = responseEntity.getHeaders().getETag();
 
         if (responseList == null || responseList.isEmpty()) {
-            return UpdateCollectResult.of(
+            return UpdateCollectResult.modified(
                     eTag,
                     List.of());
         }
 
-        return UpdateCollectResult.of(
+        return UpdateCollectResult.modified(
                 eTag,
                 responseList.stream()
                         .filter(GithubReleaseResponse::isOfficial)

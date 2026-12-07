@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.metadata.FinishReasonCategory;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,7 +51,7 @@ public class ReleaseNoteSummarizer implements UpdateSummarizer {
             throw new SummarizeException("OpenAI 요약 요청 실패 (" + reason + ")", e);
         }
 
-        var generation = response == null ? null : response.getResult();
+        Generation generation = response == null ? null : response.getResult();
         if (generation == null) {
             throw new SummarizeException("OpenAI 요약 응답이 없습니다.");
         }

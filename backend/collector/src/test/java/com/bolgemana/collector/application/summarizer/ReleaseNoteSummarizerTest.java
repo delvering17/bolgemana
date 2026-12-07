@@ -99,7 +99,7 @@ class ReleaseNoteSummarizerTest {
     }
 
     private static ChatResponse response(String content, FinishReasonCategory finishReason) {
-        var metadata = ChatGenerationMetadata.builder().finishReasonCategory(finishReason).build();
+        ChatGenerationMetadata metadata = ChatGenerationMetadata.builder().finishReasonCategory(finishReason).build();
         return new ChatResponse(List.of(new Generation(new AssistantMessage(content), metadata)));
     }
 }

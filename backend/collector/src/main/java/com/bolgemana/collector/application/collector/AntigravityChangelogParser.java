@@ -24,28 +24,28 @@ final class AntigravityChangelogParser {
     }
 
     private static Optional<CollectedUpdate> read(Element row, URI page) {
-        var date = row.selectFirst("time");
-        var headline = row.selectFirst(".rn-headline");
-        var version = row.selectFirst("a.rn-version-tag[href]");
+        Element date = row.selectFirst("time");
+        Element headline = row.selectFirst(".rn-headline");
+        Element version = row.selectFirst("a.rn-version-tag[href]");
         if (date == null || headline == null) {
             return Optional.empty();
         }
 
-        var body = row.select(".rn-summary, li.rn-item").stream()
+        List<String> bodyLines = row.select(".rn-summary, li.rn-item").stream()
                 .map(element -> element.normalName().equals("li") ? "- " + element.text() : element.text())
                 .filter(text -> !text.isBlank()).toList();
-        if (body.isEmpty()) {
+        if (bodyLines.isEmpty()) {
             return Optional.empty();
         }
 
-        var panel = row.closest(".rn-panel");
-        var product = panel == null ? null : panel.selectFirst(".rn-panel-heading");
+        Element panel = row.closest(".rn-panel");
+        Element product = panel == null ? null : panel.selectFirst(".rn-panel-heading");
         String title = product == null ? headline.text() : product.text() + " · " + headline.text();
         String source = version == null
                 ? UriComponentsBuilder.fromUri(page).fragment(row.id()).build(true).toUriString()
                 : version.absUrl("href");
         return ChangelogDate.parse(date.text()).map(published ->
                 new CollectedUpdate(row.id(), title, version == null ? null : version.text(),
-                        String.join("\n", body), source, published.atStartOfDay()));
+                        String.join("\n", bodyLines), source, published.atStartOfDay()));
     }
 }

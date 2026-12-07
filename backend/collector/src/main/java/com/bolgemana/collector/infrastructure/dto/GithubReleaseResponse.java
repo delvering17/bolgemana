@@ -17,7 +17,7 @@ public record GithubReleaseResponse(
         boolean prerelease
 ) {
     public CollectedUpdate toCollectedUpdate() {
-        return CollectedUpdate.of(
+        return new CollectedUpdate(
                 String.valueOf(id),
                 resolvedTitle(),
                 tagName,
@@ -38,6 +38,4 @@ public record GithubReleaseResponse(
     public String resolvedBody() {
         return body != null ? body : "";
     }
-
-
 }

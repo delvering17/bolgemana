@@ -13,24 +13,6 @@ public record CollectedUpdate(
         String sourceUrl,
         LocalDateTime publishedAt
 ) {
-    public static CollectedUpdate of(
-            String externalId,
-            String title,
-            String releaseVersion,
-            String body,
-            String sourceUrl,
-            LocalDateTime publishedAt
-    ) {
-        return new CollectedUpdate(
-                externalId,
-                title,
-                releaseVersion,
-                body,
-                sourceUrl,
-                publishedAt
-        );
-    }
-
     public RawUpdate toRawUpdate(Long toolId, LocalDateTime collectedAt) {
         return RawUpdate.create(
                 toolId,

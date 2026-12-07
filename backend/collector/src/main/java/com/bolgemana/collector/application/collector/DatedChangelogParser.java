@@ -1,8 +1,11 @@
 package com.bolgemana.collector.application.collector;
 
 import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
+import com.bolgemana.domain.Tool;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.springframework.http.MediaType;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
@@ -13,7 +16,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Function;
+import java.util.Optional;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class DatedChangelogParser {
@@ -25,33 +29,45 @@ final class DatedChangelogParser {
     private DatedChangelogParser() {
     }
 
-    static List<CollectedUpdate> parse(String payload, URI page, String toolName, boolean html, boolean gemini) {
-        Function<LocalDate, String> fallbackAnchor = date -> gemini
-                ? GEMINI_ANCHOR.format(date) : CLAUDE_ANCHOR.format(date).toLowerCase(Locale.ROOT);
-        List<Section> sections = html ? readHtml(payload) : readMarkdown(payload);
-        Map<LocalDate, CollectedUpdate> entries = new LinkedHashMap<>();
-        for (Section section : sections) {
-            String body = section.body().toString().strip();
-            if (!body.isBlank()) {
-                String anchor = section.anchor().isBlank() ? fallbackAnchor.apply(section.date()) : section.anchor();
-                String source = UriComponentsBuilder.fromUri(page).fragment(anchor).build(true).toUriString();
-                entries.putIfAbsent(section.date(), new CollectedUpdate(section.date().toString(),
-                        toolName + " · " + section.date(), null, body, source, section.date().atStartOfDay()));
+    static List<CollectedUpdate> parse(Tool tool, URI page, String payload, MediaType contentType) {
+        boolean html = contentType != null && MediaType.TEXT_HTML.isCompatibleWith(contentType);
+        List<DatedSection> sections = html ? readHtml(payload) : readMarkdown(payload);
+        Map<LocalDate, DatedSection> sectionsByDate = new LinkedHashMap<>();
+        for (DatedSection section : sections) {
+            if (section.body().toString().isBlank()) {
+                continue;
+            }
+            DatedSection firstOnDate = sectionsByDate.putIfAbsent(section.date(), section);
+            if (firstOnDate != null) {
+                firstOnDate.body().append('\n').append(section.body());
             }
         }
-        return List.copyOf(entries.values());
+
+        List<CollectedUpdate> updates = new ArrayList<>();
+        for (DatedSection section : sectionsByDate.values()) {
+            LocalDate date = section.date();
+            String anchor = section.anchor().isBlank() ? fallbackAnchor(tool.getSlug(), date) : section.anchor();
+            String source = UriComponentsBuilder.fromUri(page).fragment(anchor).build(true).toUriString();
+            updates.add(new CollectedUpdate(date.toString(), tool.getDisplayName() + " · " + date, null,
+                    section.body().toString().strip(), source, date.atStartOfDay()));
+        }
+        return List.copyOf(updates);
     }
 
-    private static List<Section> readMarkdown(String markdown) {
-        var sections = new ArrayList<Section>();
-        Section current = null;
+    private static String fallbackAnchor(String slug, LocalDate date) {
+        return slug.equals("gemini-api") ? GEMINI_ANCHOR.format(date) : CLAUDE_ANCHOR.format(date).toLowerCase(Locale.ROOT);
+    }
+
+    private static List<DatedSection> readMarkdown(String markdown) {
+        List<DatedSection> sections = new ArrayList<>();
+        DatedSection current = null;
 
         for (String line : markdown.lines().toList()) {
-            var heading = MARKDOWN_HEADING.matcher(line);
+            Matcher heading = MARKDOWN_HEADING.matcher(line);
             if (heading.matches()) {
-                var date = ChangelogDate.parse(heading.group(1));
+                Optional<LocalDate> date = ChangelogDate.parse(heading.group(1));
                 if (date.isPresent()) {
-                    current = new Section(date.orElseThrow(), heading.group(2) == null ? "" : heading.group(2));
+                    current = new DatedSection(date.orElseThrow(), heading.group(2) == null ? "" : heading.group(2));
                     sections.add(current);
                     continue;
                 }
@@ -63,15 +79,15 @@ final class DatedChangelogParser {
         return sections;
     }
 
-    private static List<Section> readHtml(String html) {
-        var sections = new ArrayList<Section>();
-        var doc = Jsoup.parse(html);
+    private static List<DatedSection> readHtml(String html) {
+        List<DatedSection> sections = new ArrayList<>();
+        Document doc = Jsoup.parse(html);
         for (Element heading : doc.select("h2, h3, h4")) {
-            var date = ChangelogDate.parse(heading.text());
+            Optional<LocalDate> date = ChangelogDate.parse(heading.text());
             if (date.isEmpty() || heading.closest("nav, aside, header, footer") != null) {
                 continue;
             }
-            var section = new Section(date.orElseThrow(), heading.id());
+            DatedSection section = new DatedSection(date.orElseThrow(), heading.id());
             for (Element sibling = heading.nextElementSibling(); sibling != null; sibling = sibling.nextElementSibling()) {
                 if (sibling.is("h2, h3, h4") && ChangelogDate.parse(sibling.text()).isPresent()) {
                     break;
@@ -83,8 +99,8 @@ final class DatedChangelogParser {
         return sections;
     }
 
-    private record Section(LocalDate date, String anchor, StringBuilder body) {
-        Section(LocalDate date, String anchor) {
+    private record DatedSection(LocalDate date, String anchor, StringBuilder body) {
+        DatedSection(LocalDate date, String anchor) {
             this(date, anchor, new StringBuilder());
         }
     }

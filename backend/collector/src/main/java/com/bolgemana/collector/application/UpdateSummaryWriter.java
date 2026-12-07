@@ -4,10 +4,9 @@ import com.bolgemana.domain.RawUpdate;
 import com.bolgemana.domain.RawUpdateRepository;
 import com.bolgemana.domain.UpdateSummary;
 import com.bolgemana.domain.UpdateSummaryRepository;
+import com.bolgemana.time.KoreanTime;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.time.LocalDateTime;
 
 @Component
 class UpdateSummaryWriter {
@@ -21,11 +20,11 @@ class UpdateSummaryWriter {
     }
 
     @Transactional
-    public void save(Long rawUpdateId, String title, String content, LocalDateTime summarizedAt) {
+    public void save(Long rawUpdateId, String title, String content) {
         rawUpdateRepository.findByIdForUpdate(rawUpdateId)
                 .filter(RawUpdate::canSummarize)
                 .ifPresent(rawUpdate -> {
-                    updateSummaryRepository.save(UpdateSummary.create(rawUpdate, title, content, summarizedAt));
+                    updateSummaryRepository.save(UpdateSummary.create(rawUpdate, title, content, KoreanTime.now()));
                     rawUpdate.markSummarized();
                 });
     }

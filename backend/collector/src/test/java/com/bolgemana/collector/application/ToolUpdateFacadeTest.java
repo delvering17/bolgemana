@@ -1,8 +1,10 @@
 package com.bolgemana.collector.application;
 
 import com.bolgemana.collector.infrastructure.GithubReleaseClient;
+import com.bolgemana.collector.infrastructure.dto.GithubReleaseResponse;
 import com.bolgemana.collector.support.fixture.GithubReleaseResponseFixture;
 import com.bolgemana.collector.support.fixture.ToolFixture;
+import com.bolgemana.domain.RawUpdate;
 import com.bolgemana.domain.RawUpdateRepository;
 import com.bolgemana.domain.SourceType;
 import com.bolgemana.domain.SummarizeStatus;
@@ -76,11 +78,12 @@ class ToolUpdateFacadeTest {
             toolRepository.save(ToolFixture.of("codex", "Codex"));
             toolRepository.save(Tool.create("unsupported-html", "Unsupported", SourceType.HTML_CHANGELOG,
                     "https://example.test/changelog", LocalDateTime.of(2026, 12, 1, 10, 0)));
-            var release = GithubReleaseResponseFixture.official();
+            GithubReleaseResponse release = GithubReleaseResponseFixture.official();
             given(githubReleaseClient.getReleases(any(URI.class), isNull()))
                     .willReturn(ResponseEntity.ok(List.of(release)));
             given(chatModel.getOptions()).willReturn(OpenAiChatOptions.builder().model("gpt-4o-mini").build());
-            var metadata = ChatGenerationMetadata.builder().finishReasonCategory(FinishReasonCategory.COMPLETED).build();
+            ChatGenerationMetadata metadata = ChatGenerationMetadata.builder()
+                    .finishReasonCategory(FinishReasonCategory.COMPLETED).build();
             var reply = new AssistantMessage("""
                     {"title":"rust-v0.174.0 - 신규 기능","content":"- 신규 기능을 추가했다."}
                     """);
@@ -92,7 +95,7 @@ class ToolUpdateFacadeTest {
             var prompt = ArgumentCaptor.forClass(Prompt.class);
             verify(chatModel).call(prompt.capture());
             assertThat(prompt.getValue().getUserMessage().getText()).contains(release.tagName(), release.body());
-            var raws = rawUpdateRepository.findAll();
+            List<RawUpdate> raws = rawUpdateRepository.findAll();
             assertThat(raws).singleElement().satisfies(raw -> {
                 assertThat(raw.getReleaseVersion()).isEqualTo(release.tagName());
                 assertThat(raw.getSummarizeStatus()).isEqualTo(SummarizeStatus.DONE);

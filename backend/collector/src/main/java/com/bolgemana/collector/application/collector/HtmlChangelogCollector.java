@@ -9,6 +9,7 @@ import com.bolgemana.domain.Tool;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
@@ -40,20 +41,22 @@ class HtmlChangelogCollector implements UpdateCollector {
     public UpdateCollectResult execute(Tool tool) {
         URI uri = URI.create(tool.getSourceUrl());
         try {
-            var response = client.get(uri, since == null ? tool.getEtag() : null);
+            // 시작일을 다시 설정한 경우에도 전체 원문을 읽을 수 있도록 조건부 요청을 생략한다.
+            String etag = since == null ? tool.getEtag() : null;
+            ResponseEntity<String> response = client.get(uri, etag);
             if (response.getStatusCode().isSameCodeAs(HttpStatus.NOT_MODIFIED)) {
                 return UpdateCollectResult.notModified();
             }
 
-            var payload = response.getBody();
-            var type = response.getHeaders().getContentType();
-            var updates = payload == null ? List.<CollectedUpdate>of() : parse(tool, uri, payload, type);
+            String payload = response.getBody();
+            MediaType contentType = response.getHeaders().getContentType();
+            List<CollectedUpdate> updates = payload == null ? List.of() : parse(tool, uri, payload, contentType);
             if (updates.isEmpty()) {
                 throw new CollectException("공식 변경 이력에서 항목을 찾지 못했습니다.", response.getStatusCode(), null, null);
             }
-            var selected = since == null ? updates : updates.stream()
+            List<CollectedUpdate> selected = since == null ? updates : updates.stream()
                     .filter(update -> !update.publishedAt().toLocalDate().isBefore(since)).toList();
-            return UpdateCollectResult.of(since == null ? response.getHeaders().getETag() : null, selected);
+            return UpdateCollectResult.modified(since == null ? response.getHeaders().getETag() : null, selected);
         } catch (RestClientResponseException e) {
             throw new CollectException("공식 변경 이력 요청에 실패했습니다.", e.getStatusCode(), null, e);
         } catch (RestClientException e) {
@@ -65,7 +68,6 @@ class HtmlChangelogCollector implements UpdateCollector {
         if (tool.getSlug().equals("antigravity")) {
             return AntigravityChangelogParser.parse(payload, uri);
         }
-        boolean html = type != null && MediaType.TEXT_HTML.isCompatibleWith(type);
-        return DatedChangelogParser.parse(payload, uri, tool.getDisplayName(), html, tool.getSlug().equals("gemini-api"));
+        return DatedChangelogParser.parse(tool, uri, payload, type);
     }
 }

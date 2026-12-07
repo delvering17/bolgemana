@@ -1,6 +1,7 @@
 package com.bolgemana.collector.application;
 
 import com.bolgemana.collector.application.collector.UpdateCollector;
+import com.bolgemana.collector.application.collector.dto.UpdateCollectResult;
 import com.bolgemana.domain.Tool;
 import com.bolgemana.domain.ToolRepository;
 import org.slf4j.Logger;
@@ -43,9 +44,9 @@ public class ToolUpdateCollectService {
     }
 
     private void collectBy(Tool tool, UpdateCollector collector) {
-        var result = collector.execute(tool);
-        if (result.isUpdateModified()) {
-            writer.save(tool.getId(), tool.getEtag(), result);
+        UpdateCollectResult collected = collector.execute(tool);
+        if (collected.sourceModified()) {
+            writer.save(tool.getId(), tool.getEtag(), collected);
         }
     }
 }

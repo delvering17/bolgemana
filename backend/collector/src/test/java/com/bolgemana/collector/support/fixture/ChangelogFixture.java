@@ -35,6 +35,9 @@ public final class ChangelogFixture {
             ## December 4, 2026  {% id="12-04-2026" %}
 
             * **Caching change**. Updated caching behavior.
+
+            ## December 4, 2026  {% id="12-04-2026-addendum" %}
+
             * **API change**. Added a feature to the API.
 
             ## November 30, 2026  {% id="11-30-2026" %}

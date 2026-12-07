@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.BDDMockito.BDDMyOngoingStubbing;
+import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -25,6 +26,7 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -98,12 +100,12 @@ class UpdateSummarizeServiceTest {
                         return retryResult;
                     });
 
-            var startDate = KoreanTime.today();
+            LocalDate startDate = KoreanTime.today();
             updateSummarizeService.summarize();
             updateSummarizeService.summarize();
-            var endDate = KoreanTime.today();
+            LocalDate endDate = KoreanTime.today();
 
-            var calls = inOrder(updateSummarizer);
+            InOrder calls = inOrder(updateSummarizer);
             calls.verify(updateSummarizer).summarize(retryable.getRawTitle(), retryable.getReleaseVersion(), retryable.getRawBody());
             calls.verify(updateSummarizer).summarize(pending.getRawTitle(), pending.getReleaseVersion(), pending.getRawBody());
             verifyNoMoreInteractions(updateSummarizer);
@@ -139,7 +141,7 @@ class UpdateSummarizeServiceTest {
 
             updateSummarizeService.summarize();
 
-            var calls = inOrder(updateSummarizer);
+            InOrder calls = inOrder(updateSummarizer);
             calls.verify(updateSummarizer).summarize(failed.getRawTitle(), failed.getReleaseVersion(), failed.getRawBody());
             calls.verify(updateSummarizer).summarize(empty.getRawTitle(), empty.getReleaseVersion(), empty.getRawBody());
             assertThat(updateSummaryRepository.findAll())

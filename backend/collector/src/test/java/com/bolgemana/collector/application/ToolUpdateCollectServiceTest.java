@@ -65,9 +65,9 @@ class ToolUpdateCollectServiceTest {
         @Test
         @DisplayName("GitHub 요청이 실패해도 다음 공식 변경 이력은 커밋한다")
         void isolatesSourceFailure() {
-            var github = toolRepository.save(ToolFixture.of("codex", "Codex"));
+            Tool github = toolRepository.save(ToolFixture.of("codex", "Codex"));
             var changelogUri = URI.create("https://ai.google.dev/gemini-api/docs/changelog");
-            var changelog = toolRepository.save(Tool.create("gemini-api", "Gemini API", SourceType.HTML_CHANGELOG,
+            Tool changelog = toolRepository.save(Tool.create("gemini-api", "Gemini API", SourceType.HTML_CHANGELOG,
                     changelogUri.toString(), LocalDateTime.of(2026, 12, 1, 0, 0)));
             given(githubReleaseClient.getReleases(any(URI.class), nullable(String.class)))
                     .willThrow(new RestClientException("GitHub temporarily unavailable"));
@@ -100,7 +100,7 @@ class ToolUpdateCollectServiceTest {
             CollectedUpdate existedUpdate = GithubReleaseResponseFixture.official(123L, "New Update").toCollectedUpdate();
             rawUpdateRepository.save(existedUpdate.toRawUpdate(activeTool.getId(), LocalDateTime.now()));
 
-            var githubReleaseFixture = GithubReleaseResponseFixture.official();
+            GithubReleaseResponse githubReleaseFixture = GithubReleaseResponseFixture.official();
             ResponseEntity<List<GithubReleaseResponse>> responseEntity = ResponseEntity.ok()
                     .header(HttpHeaders.ETAG, "W/\"etag-1234\"")
                     .body(List.of(githubReleaseFixture));
@@ -157,7 +157,7 @@ class ToolUpdateCollectServiceTest {
 
             GithubReleaseResponse existedUpdate = GithubReleaseResponseFixture.official(123L, "New Update");
             rawUpdateRepository.save(existedUpdate.toCollectedUpdate().toRawUpdate(activeTool.getId(), LocalDateTime.now()));
-            var newUpdate = GithubReleaseResponseFixture.official();
+            GithubReleaseResponse newUpdate = GithubReleaseResponseFixture.official();
 
             ResponseEntity<List<GithubReleaseResponse>> responseEntity = ResponseEntity.ok()
                     .header(HttpHeaders.ETAG, "W/\"etag-1234\"")

@@ -5,13 +5,11 @@ import com.bolgemana.collector.application.summarizer.dto.SummarizeResult;
 import com.bolgemana.collector.support.error.SummarizeException;
 import com.bolgemana.domain.RawUpdate;
 import com.bolgemana.domain.RawUpdateRepository;
-import com.bolgemana.time.KoreanTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-
 
 @Service
 public class UpdateSummarizeService {
@@ -61,7 +59,7 @@ public class UpdateSummarizeService {
                 throw new SummarizeException("요약 제목은 한 줄이어야 합니다.");
             }
 
-            updateSummaryWriter.save(rawUpdateId, title, content, KoreanTime.now());
+            updateSummaryWriter.save(rawUpdateId, title, content);
         } catch (RuntimeException e) {
             recordFailure(rawUpdate, e);
         }
