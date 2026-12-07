@@ -8,7 +8,6 @@ import com.bolgemana.time.KoreanTime;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.util.HashSet;
 import java.util.Objects;
 
@@ -17,12 +16,10 @@ class ToolUpdateWriter {
 
     private final ToolRepository tools;
     private final RawUpdateRepository updates;
-    private final Clock clock;
 
-    ToolUpdateWriter(ToolRepository tools, RawUpdateRepository updates, Clock clock) {
+    ToolUpdateWriter(ToolRepository tools, RawUpdateRepository updates) {
         this.tools = tools;
         this.updates = updates;
-        this.clock = clock;
     }
 
     @Transactional
@@ -34,7 +31,7 @@ class ToolUpdateWriter {
             return;
         }
 
-        var collectedAt = KoreanTime.now(clock);
+        var collectedAt = KoreanTime.now();
         var found = result.collectedUpdateList().stream()
                 .map(update -> update.toRawUpdate(toolId, collectedAt)).toList();
         if (!found.isEmpty()) {

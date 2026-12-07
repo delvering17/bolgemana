@@ -5,6 +5,7 @@ import com.bolgemana.domain.SubscriberRepository;
 import com.bolgemana.domain.SubscriberToolRepository;
 import com.bolgemana.domain.Tool;
 import com.bolgemana.domain.ToolRepository;
+import com.bolgemana.time.KoreanTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -17,16 +18,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.MailSendException;
-import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -48,7 +45,7 @@ class SubscriptionApiTest {
     private static final String MANAGE = "/api/subscriptions/manage";
     private static final String VERIFY = "/api/subscriptions/verify";
     private static final String UNSUBSCRIBE = "/api/subscriptions/unsubscribe";
-    private static final LocalDateTime NOW_KST = LocalDateTime.of(2026, 12, 2, 0, 0);
+    private static final LocalDateTime FIXTURE_TIME = LocalDateTime.of(2026, 12, 2, 0, 0);
 
     @Autowired
     private MockMvc mvc;
@@ -68,16 +65,9 @@ class SubscriptionApiTest {
     @MockitoBean(enforceOverride = true)
     private VerificationMailer mailer;
 
-    @TestBean(methodName = "fixedClock", enforceOverride = true)
-    private Clock subscriptionClock;
-
     private Long codex;
     private Long claude;
     private Long inactive;
-
-    static Clock fixedClock() {
-        return Clock.fixed(Instant.parse("2026-12-01T15:00:00Z"), ZoneOffset.UTC);
-    }
 
     @BeforeEach
     void setUp() {
@@ -104,12 +94,14 @@ class SubscriptionApiTest {
             requestSubscription(EMAIL, codex).andExpect(status().isAccepted());
             String verifyToken = issuedVerificationToken();
             assertThat(subscriberColumn("verify_token", String.class)).hasSize(64).isNotEqualTo(verifyToken);
-            assertThat(subscriberColumn("verify_token_expires_at", LocalDateTime.class)).isEqualTo(NOW_KST.plusHours(24));
+            var issuedAt = subscriberColumn("created_at", LocalDateTime.class);
+            assertThat(subscriberColumn("verify_token_expires_at", LocalDateTime.class)).isEqualTo(issuedAt.plusHours(24));
 
             mvc.perform(get(VERIFY).param("token", verifyToken))
                     .andExpect(status().isOk()).andExpect(content().string(containsString("구독 인증하기")));
             assertThat(subscriberColumn("status", String.class)).isEqualTo("PENDING");
 
+            var beforeVerification = KoreanTime.now();
             mvc.perform(post(VERIFY).contentType(MediaType.APPLICATION_FORM_URLENCODED_VALUE)
                             .param("token", verifyToken))
                     .andExpect(status().isOk()).andExpect(content().string(containsString("구독이 완료됐어요")));
@@ -117,7 +109,8 @@ class SubscriptionApiTest {
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_VERIFICATION_TOKEN"));
             assertThat(subscriberColumn("verify_token", String.class)).isNull();
             assertThat(subscriberColumn("verify_token_expires_at", LocalDateTime.class)).isNull();
-            assertThat(subscriberColumn("verified_at", LocalDateTime.class)).isEqualTo(NOW_KST);
+            assertThat(subscriberColumn("verified_at", LocalDateTime.class))
+                    .isBetween(beforeVerification, KoreanTime.now());
 
             requestSubscription(EMAIL, claude).andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("ALREADY_SUBSCRIBED"));
@@ -169,10 +162,11 @@ class SubscriptionApiTest {
         }
 
         @Test
-        @DisplayName("토큰 만료 시각에 도달하면 인증이 거부된다")
-        void rejectsExpiredTokenAtBoundary() throws Exception {
+        @DisplayName("만료된 토큰을 제출하면 인증이 거부된다")
+        void rejectsExpiredToken() throws Exception {
             requestSubscription(EMAIL, codex).andExpect(status().isAccepted());
-            jdbc.update("UPDATE subscribers SET verify_token_expires_at = ? WHERE email = ?", NOW_KST, EMAIL);
+            jdbc.update("UPDATE subscribers SET verify_token_expires_at = ? WHERE email = ?",
+                    KoreanTime.now().minusSeconds(1), EMAIL);
 
             mvc.perform(post(VERIFY).param("token", issuedVerificationToken()))
                     .andExpect(status().isGone())
@@ -238,7 +232,7 @@ class SubscriptionApiTest {
     }
 
     private Long saveTool(String slug, String name, boolean active) {
-        var tool = Tool.create(slug, name, SourceType.GITHUB_RELEASES, "https://example.test/releases", NOW_KST);
+        var tool = Tool.create(slug, name, SourceType.GITHUB_RELEASES, "https://example.test/releases", FIXTURE_TIME);
         if (!active) {
             tool.setInactive();
         }

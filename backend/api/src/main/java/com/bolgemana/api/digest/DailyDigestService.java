@@ -17,7 +17,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Clock;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,22 +36,20 @@ public class DailyDigestService {
     private final ToolRepository tools;
     private final TransactionTemplate transactions;
     private final DigestMail mail;
-    private final Clock clock;
 
     DailyDigestService(SubscriberRepository subscribers, UpdateSummaryRepository summaries,
                        DailyMailDeliveryRepository deliveries, ToolRepository tools,
-                       TransactionTemplate transactions, DigestMail mail, Clock clock) {
+                       TransactionTemplate transactions, DigestMail mail) {
         this.subscribers = subscribers;
         this.summaries = summaries;
         this.deliveries = deliveries;
         this.tools = tools;
         this.transactions = transactions;
         this.mail = mail;
-        this.clock = clock;
     }
 
     public Result sendToday() {
-        return sendFor(KoreanTime.today(clock));
+        return sendFor(KoreanTime.today());
     }
 
     public Result sendFor(LocalDate date) {
@@ -101,7 +98,7 @@ public class DailyDigestService {
 
         var summaryIds = entriesByTool.values().stream().flatMap(List::stream).map(UpdateSummary::getId).toList();
         if (delivery == null) {
-            delivery = deliveries.save(DailyMailDelivery.claim(subscriberId, date, summaryIds, KoreanTime.now(clock)));
+            delivery = deliveries.save(DailyMailDelivery.claim(subscriberId, date, summaryIds, KoreanTime.now()));
         } else {
             delivery.retry(summaryIds);
         }
@@ -122,7 +119,7 @@ public class DailyDigestService {
             throw e;
         }
         transactions.executeWithoutResult(status -> deliveries.findById(draft.deliveryId()).orElseThrow()
-                .sent(KoreanTime.now(clock)));
+                .sent(KoreanTime.now()));
     }
 
     public record Result(int sent, int skipped, int failed) {

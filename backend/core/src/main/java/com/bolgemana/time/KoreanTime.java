@@ -1,6 +1,5 @@
 package com.bolgemana.time;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -15,12 +14,12 @@ public final class KoreanTime {
     private KoreanTime() {
     }
 
-    public static LocalDate today(Clock clock) {
-        return LocalDate.now(clock.withZone(ZONE));
+    public static LocalDate today() {
+        return now().toLocalDate();
     }
 
-    public static LocalDateTime now(Clock clock) {
-        return at(clock.instant());
+    public static LocalDateTime now() {
+        return at(Instant.now());
     }
 
     public static LocalDateTime at(Instant instant) {

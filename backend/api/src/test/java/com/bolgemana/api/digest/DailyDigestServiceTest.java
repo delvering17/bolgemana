@@ -1,6 +1,7 @@
 package com.bolgemana.api.digest;
 
 import com.bolgemana.domain.*;
+import com.bolgemana.time.KoreanTime;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,14 +14,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessagePreparator;
-import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Properties;
 
@@ -61,18 +58,11 @@ class DailyDigestServiceTest {
     @Autowired
     private ToolRepository tools;
 
-    @TestBean(methodName = "fixedClock", enforceOverride = true)
-    private Clock subscriptionClock;
-
     @MockitoBean(enforceOverride = true)
     private JavaMailSender smtp;
 
     private Tool codex;
     private Tool claude;
-
-    static Clock fixedClock() {
-        return Clock.fixed(Instant.parse("2026-12-01T15:00:00Z"), ZoneOffset.UTC);
-    }
 
     @BeforeEach
     void reset() {
@@ -90,7 +80,7 @@ class DailyDigestServiceTest {
     class Send {
 
         @Test
-        @DisplayName("KST 자정 이후 구독 중인 툴의 내용 있는 요약만 한 번 발송한다")
+        @DisplayName("지정한 날짜에 구독 중인 툴의 내용 있는 요약만 한 번 발송한다")
         void sendsOnlySubscribedUpdates() throws Exception {
             var active = addSubscriber("active", codex);
             addSubscriber("empty", claude);
@@ -105,8 +95,10 @@ class DailyDigestServiceTest {
             saveUpdate(claude, "본문 없는 요약", "", KST_MIDNIGHT);
             saveUpdate(codex, "어제 요약", "- 제외 대상", KST_MIDNIGHT.minusSeconds(1));
 
-            assertThat(digest.sendToday()).isEqualTo(new DailyDigestService.Result(1, 0, 0));
-            assertThat(digest.sendToday()).isEqualTo(new DailyDigestService.Result(0, 1, 0));
+            var beforeSend = KoreanTime.now();
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(1, 0, 0));
+            var afterSend = KoreanTime.now();
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DailyDigestService.Result(0, 1, 0));
 
             var preparator = ArgumentCaptor.forClass(MimeMessagePreparator.class);
             verify(smtp).send(preparator.capture());
@@ -120,10 +112,10 @@ class DailyDigestServiceTest {
                     .doesNotContain("본문 없는 요약", "어제 요약", "<script>");
 
             assertThat(deliveries.findAll())
+                    .allSatisfy(delivery -> assertThat(delivery.getSentAt()).isBetween(beforeSend, afterSend))
                     .extracting(DailyMailDelivery::getSubscriberId, DailyMailDelivery::getDigestDate,
-                            DailyMailDelivery::getStatus, DailyMailDelivery::getSummaryIds, DailyMailDelivery::getSentAt)
-                    .containsExactly(tuple(active.getId(), DIGEST_DATE, DeliveryStatus.SENT,
-                            List.of(update.getId()), KST_MIDNIGHT));
+                            DailyMailDelivery::getStatus, DailyMailDelivery::getSummaryIds)
+                    .containsExactly(tuple(active.getId(), DIGEST_DATE, DeliveryStatus.SENT, List.of(update.getId())));
         }
 
         @Test

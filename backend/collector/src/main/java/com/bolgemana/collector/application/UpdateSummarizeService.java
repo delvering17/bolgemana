@@ -12,8 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
-import java.time.LocalDateTime;
 
 @Service
 public class UpdateSummarizeService {
@@ -23,18 +21,15 @@ public class UpdateSummarizeService {
     private final UpdateSummarizer updateSummarizer;
     private final RawUpdateRepository rawUpdateRepository;
     private final UpdateSummaryWriter updateSummaryWriter;
-    private final Clock clock;
 
     public UpdateSummarizeService(
             UpdateSummarizer updateSummarizer,
             RawUpdateRepository rawUpdateRepository,
-            UpdateSummaryWriter updateSummaryWriter,
-            Clock clock
+            UpdateSummaryWriter updateSummaryWriter
     ) {
         this.updateSummarizer = updateSummarizer;
         this.rawUpdateRepository = rawUpdateRepository;
         this.updateSummaryWriter = updateSummaryWriter;
-        this.clock = clock;
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -66,8 +61,7 @@ public class UpdateSummarizeService {
                 throw new SummarizeException("요약 제목은 한 줄이어야 합니다.");
             }
 
-            LocalDateTime summarizedAt = KoreanTime.now(clock);
-            updateSummaryWriter.save(rawUpdateId, title, content, summarizedAt);
+            updateSummaryWriter.save(rawUpdateId, title, content, KoreanTime.now());
         } catch (RuntimeException e) {
             recordFailure(rawUpdate, e);
         }

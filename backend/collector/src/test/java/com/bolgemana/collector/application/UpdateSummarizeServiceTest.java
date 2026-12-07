@@ -12,6 +12,7 @@ import com.bolgemana.domain.Tool;
 import com.bolgemana.domain.ToolRepository;
 import com.bolgemana.domain.UpdateSummary;
 import com.bolgemana.domain.UpdateSummaryRepository;
+import com.bolgemana.time.KoreanTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -20,16 +21,11 @@ import org.mockito.BDDMockito.BDDMyOngoingStubbing;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,7 +38,6 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class UpdateSummarizeServiceTest {
 
-    private static final LocalDate DIGEST_DATE = LocalDate.of(2026, 12, 2);
     private static final LocalDateTime COLLECTED_AT = LocalDateTime.of(2026, 12, 1, 10, 0);
 
     @Autowired
@@ -62,13 +57,6 @@ class UpdateSummarizeServiceTest {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
-
-    @TestBean(methodName = "fixedClock", enforceOverride = true)
-    private Clock clock;
-
-    static Clock fixedClock() {
-        return Clock.fixed(Instant.parse("2026-12-01T15:00:00Z"), ZoneOffset.UTC);
-    }
 
     private Tool tool;
 
@@ -110,22 +98,24 @@ class UpdateSummarizeServiceTest {
                         return retryResult;
                     });
 
+            var startDate = KoreanTime.today();
             updateSummarizeService.summarize();
             updateSummarizeService.summarize();
+            var endDate = KoreanTime.today();
 
             var calls = inOrder(updateSummarizer);
             calls.verify(updateSummarizer).summarize(retryable.getRawTitle(), retryable.getReleaseVersion(), retryable.getRawBody());
             calls.verify(updateSummarizer).summarize(pending.getRawTitle(), pending.getReleaseVersion(), pending.getRawBody());
             verifyNoMoreInteractions(updateSummarizer);
             assertThat(updateSummaryRepository.findAll())
+                    .allSatisfy(summary -> assertThat(summary.getDigestDate()).isBetween(startDate, endDate))
                     .extracting(UpdateSummary::getRawUpdateId, UpdateSummary::getToolId,
-                            UpdateSummary::getTitle, UpdateSummary::getContent, UpdateSummary::getSourceUrl,
-                            UpdateSummary::getDigestDate)
+                            UpdateSummary::getTitle, UpdateSummary::getContent, UpdateSummary::getSourceUrl)
                     .containsExactlyInAnyOrder(
                             tuple(retryable.getId(), tool.getId(), retryResult.title(), retryResult.content(),
-                                    retryable.getSourceUrl(), DIGEST_DATE),
+                                    retryable.getSourceUrl()),
                             tuple(pending.getId(), tool.getId(), pendingResult.title(), pendingResult.content(),
-                                    pending.getSourceUrl(), DIGEST_DATE)
+                                    pending.getSourceUrl())
                     );
             assertThat(rawUpdateRepository.findAll())
                     .extracting(RawUpdate::getId, RawUpdate::getSummarizeStatus, RawUpdate::getRetryCount)

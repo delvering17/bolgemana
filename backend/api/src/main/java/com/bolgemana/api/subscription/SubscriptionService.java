@@ -20,9 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -40,18 +38,16 @@ class SubscriptionService {
     private final VerificationMailer mailer;
     private final SubscriptionProperties properties;
     private final TransactionTemplate transactions;
-    private final Clock clock;
 
     SubscriptionService(SubscriberRepository subscribers, SubscriberToolRepository subscriberTools, ToolRepository tools,
                         VerificationMailer mailer, SubscriptionProperties properties,
-                        TransactionTemplate transactions, Clock clock) {
+                        TransactionTemplate transactions) {
         this.subscribers = subscribers;
         this.subscriberTools = subscriberTools;
         this.tools = tools;
         this.mailer = mailer;
         this.properties = properties;
         this.transactions = transactions;
-        this.clock = clock;
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -76,7 +72,7 @@ class SubscriptionService {
     }
 
     private void register(String email, Set<Long> toolIds, String verifyToken, Duration ttl) {
-        var now = now();
+        var now = KoreanTime.now();
         var subscriber = subscribers.findByEmailForUpdate(email)
                 .orElseGet(() -> Subscriber.create(email, randomToken(), now));
         if (subscriber.getStatus() == SubscriberStatus.ACTIVE) {
@@ -94,7 +90,7 @@ class SubscriptionService {
         var subscriber = subscribers.findByVerifyTokenForUpdate(hash(requireToken(token))).orElseThrow(() ->
                 new SubscriptionException(HttpStatus.BAD_REQUEST, "INVALID_VERIFICATION_TOKEN",
                         "유효하지 않거나 이미 사용한 인증 링크예요."));
-        var now = now();
+        var now = KoreanTime.now();
         if (!subscriber.isVerificationValidAt(now)) {
             throw new SubscriptionException(HttpStatus.GONE, "EXPIRED_VERIFICATION_TOKEN",
                     "인증 링크가 만료됐어요. 다시 구독을 신청해 주세요.");
@@ -129,7 +125,7 @@ class SubscriptionService {
     public void unsubscribe(String token) {
         var subscriber = findForManagement(token);
         if (subscriber.getStatus() != SubscriberStatus.UNSUBSCRIBED) {
-            subscriber.unsubscribe(now());
+            subscriber.unsubscribe(KoreanTime.now());
         }
     }
 
@@ -150,10 +146,6 @@ class SubscriptionService {
         subscriberTools.deleteSelection(subscriberId);
         var selection = toolIds.stream().sorted().map(id -> new SubscriberTool(subscriberId, id)).toList();
         subscriberTools.saveAll(selection);
-    }
-
-    private LocalDateTime now() {
-        return KoreanTime.now(clock);
     }
 
     private Duration verificationTtl() {
