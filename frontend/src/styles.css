@@ -222,18 +222,9 @@ p, figure, h1, h2 { margin: 0; }
 .signup-panel > h2, .success h2 { font-size: clamp(1.67rem, 3vw, 2.05rem); }
 .signup-panel > h2 { margin-bottom: 24px; }
 .form { display: grid; gap: 22px; }
-.tool-picker { position: relative; min-width: 0; margin: 0; padding: 0; border: 0; }
+.tool-picker { min-width: 0; margin: 0; padding: 0; border: 0; }
 .tool-picker legend, .email-field > span, .field-label { color: var(--ink); font-size: .95rem; font-weight: 760; line-height: 1.5; }
-.tool-picker legend { padding: 0; padding-inline-end: 80px; padding-bottom: 12px; }
-.picker-count {
-  position: absolute;
-  top: -33px;
-  right: 0;
-  color: var(--muted);
-  font-size: .83rem;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-}
+.tool-picker legend { padding: 0 0 12px; }
 .tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .tool-option {
   min-width: 0;
@@ -256,52 +247,10 @@ p, figure, h1, h2 { margin: 0; }
 .tool-option:has(input:disabled) { cursor: default; opacity: .7; }
 .tool-name { font-size: .83rem; font-weight: 680; line-height: 1.3; overflow-wrap: anywhere; }
 .tool-mark {
-  display: grid;
-  width: 23px;
-  height: 23px;
-  place-items: center;
-  border-radius: 7px;
-  color: var(--blue-hover);
-  background: #edf2fe;
+  width: 24px;
+  height: 24px;
 }
-.tool-mark::before {
-  content: '';
-  width: 10px;
-  height: 10px;
-  background: currentColor;
-  border-radius: 2px;
-}
-.tool-mark[data-family='codex'] { color: #243750; background: #e9eef5; }
-.tool-mark[data-family='codex']::before {
-  width: 8px;
-  height: 8px;
-  background: transparent;
-  border: solid currentColor;
-  border-width: 1.8px 1.8px 0 0;
-  border-radius: 1px;
-  transform: translateX(-1px) rotate(45deg);
-}
-.tool-mark[data-family='claude'] { color: #a63e1d; background: #ffede4; }
-.tool-mark[data-family='claude']::before {
-  width: 14px;
-  height: 14px;
-  clip-path: polygon(50% 0, 57% 35%, 79% 10%, 70% 41%, 100% 33%, 74% 50%, 100% 67%, 70% 59%, 79% 90%, 57% 65%, 50% 100%, 43% 65%, 21% 90%, 30% 59%, 0 67%, 26% 50%, 0 33%, 30% 41%, 21% 10%, 43% 35%);
-}
-.tool-mark[data-family='gemini'] { color: #3454c4; background: #eaf0ff; }
-.tool-mark[data-family='gemini']::before {
-  width: 14px;
-  height: 14px;
-  clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
-}
-.tool-mark[data-family='antigravity'] { color: #4e419e; background: #f0edfc; }
-.tool-mark[data-family='antigravity']::before {
-  width: 14px;
-  height: 10px;
-  background: transparent;
-  border: 2px solid currentColor;
-  border-bottom: 0;
-  border-radius: 9px 9px 0 0;
-}
+.tool-mark img { width: 100%; height: 100%; object-fit: contain; }
 .tool-option input {
   appearance: none;
   display: grid;
@@ -340,8 +289,6 @@ p, figure, h1, h2 { margin: 0; }
   font-size: 1rem;
 }
 .email-field input::placeholder { color: #637086; opacity: 1; }
-.submit-area { display: grid; gap: 11px; }
-.submit-area .field-hint { text-align: center; }
 .field-hint { color: var(--muted); font-size: .86rem; line-height: 1.6; word-break: keep-all; }
 .button {
   display: inline-flex;

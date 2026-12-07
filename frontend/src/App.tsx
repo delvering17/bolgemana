@@ -71,14 +71,14 @@ function PageLoading({ error, retry }: { error?: string; retry: () => void }) {
   )
 }
 
-const toolFamilies: Record<string, string> = {
-  codex: 'codex',
-  'claude-code': 'claude',
-  'claude-platform': 'claude',
-  'gemini-cli': 'gemini',
-  'gemini-api': 'gemini',
-  antigravity: 'antigravity',
-}
+const toolLogos = new Map([
+  ['codex', '/images/tools/codex.png'],
+  ['claude-code', '/images/tools/claude-code.png'],
+  ['claude-platform', '/images/tools/claude-platform.png'],
+  ['gemini-cli', '/images/tools/gemini-cli.png'],
+  ['gemini-api', '/images/tools/gemini-api.png'], // Google AI Studio icon from the Gemini API docs.
+  ['antigravity', '/images/tools/antigravity.png'],
+])
 
 function ToolPicker({ tools, selected, onChange, disabled, invalid }: {
   tools: Tool[]
@@ -92,23 +92,28 @@ function ToolPicker({ tools, selected, onChange, disabled, invalid }: {
   return (
     <fieldset disabled={disabled} className="tool-picker" aria-describedby={invalid ? errorId : undefined}>
       <legend>받아볼 도구</legend>
-      <p className="picker-count" aria-live="polite">{selected.length}개 선택</p>
       <div className="tool-grid">
-        {tools.map(tool => (
-          <label className="tool-option" key={tool.id}>
-            <span className="tool-mark" data-family={toolFamilies[tool.slug]} aria-hidden="true" />
-            <span className="tool-name">{tool.displayName}</span>
-            <input
-              type="checkbox"
-              checked={selected.includes(tool.id)}
-              aria-invalid={invalid || undefined}
-              aria-describedby={invalid ? errorId : undefined}
-              onChange={event => onChange(event.target.checked
-                ? [...selected, tool.id]
-                : selected.filter(id => id !== tool.id))}
-            />
-          </label>
-        ))}
+        {tools.map(tool => {
+          const logo = toolLogos.get(tool.slug)
+
+          return (
+            <label className="tool-option" key={tool.id}>
+              <span className="tool-mark" aria-hidden="true">
+                {logo && <img src={logo} alt="" width={28} height={28} />}
+              </span>
+              <span className="tool-name">{tool.displayName}</span>
+              <input
+                type="checkbox"
+                checked={selected.includes(tool.id)}
+                aria-invalid={invalid || undefined}
+                aria-describedby={invalid ? errorId : undefined}
+                onChange={event => onChange(event.target.checked
+                  ? [...selected, tool.id]
+                  : selected.filter(id => id !== tool.id))}
+              />
+            </label>
+          )
+        })}
       </div>
       {invalid && <p className="field-error" id={errorId} role="alert">받아볼 도구를 한 개 이상 선택해 주세요.</p>}
     </fieldset>
@@ -160,17 +165,17 @@ function Subscribe() {
           볼 게 너무 많아서,<br />
           <span>대신 보고<br />정리해 드립니다.</span>
         </h1>
-        <p className="intro-description">AI 도구의 공식 변경 이력을 읽고, 실제로 달라진 내용을 한국어로 전해 드려요.</p>
+        <p className="intro-description">선택한 도구의 변경 사항을 한국어로 전해요.</p>
         <figure className="newsletter-figure">
           <NewsletterArt className="hero-art" />
-          <figcaption><span className="clock-mark" aria-hidden="true" />선택한 도구에 업데이트가 있는 날, 오전 9시 10분에 보내요.</figcaption>
+          <figcaption><span className="clock-mark" aria-hidden="true" />업데이트가 있는 날 오전 9시에 보내요.</figcaption>
         </figure>
       </section>
 
       <section className="panel signup-panel" id="signup" tabIndex={-1} aria-label="업데이트 구독">
         {submission.succeeded ? (
           <Success title="인증 메일을 보냈어요">
-            <strong>{email.trim()}</strong>의 받은편지함에서 인증 링크를 열어 구독을 완료해 주세요.
+            <strong>{email.trim()}</strong>에서 인증 링크를 확인해 주세요.
           </Success>
         ) : (
           <>
@@ -189,13 +194,10 @@ function Subscribe() {
                     maxLength={255} value={email} disabled={submission.busy} onChange={event => setEmail(event.target.value)} />
                 </label>
                 {submission.error && <p className="feedback feedback--error" role="alert">{submission.error}</p>}
-                <div className="submit-area">
-                  <button type="submit" className="button button--primary" disabled={submission.busy} aria-busy={submission.busy}>
-                    {submission.busy ? '신청 중…' : '인증 메일 받기'}
-                    {!submission.busy && <span className="arrow-mark" aria-hidden="true" />}
-                  </button>
-                  <p className="field-hint">이메일 인증을 완료하면 구독이 시작돼요.</p>
-                </div>
+                <button type="submit" className="button button--primary" disabled={submission.busy} aria-busy={submission.busy}>
+                  {submission.busy ? '신청 중…' : '인증 메일 받기'}
+                  {!submission.busy && <span className="arrow-mark" aria-hidden="true" />}
+                </button>
               </form>
             ) : tools.status === 'ready' ? (
               <PageLoading error="지금 구독할 수 있는 도구가 없어요." retry={retry} />
@@ -210,15 +212,15 @@ function Subscribe() {
 const tokenActions = {
   verify: {
     title: '이메일 인증',
-    description: '이메일을 인증하고 선택한 도구의 업데이트를 받아보세요.',
+    description: '인증을 완료하면 구독이 시작돼요.',
     button: '구독 인증하기',
     successTitle: '구독이 완료됐어요',
-    successDescription: '선택한 도구에 새 업데이트가 나오면 이메일로 보내드릴게요.',
+    successDescription: '새 업데이트가 있으면 메일로 보내드려요.',
     request: api.verify,
   },
   unsubscribe: {
     title: '수신거부',
-    description: '수신거부하면 이 주소로 볼게많아 업데이트 메일 발송이 중단돼요.',
+    description: '이 주소로 보내는 업데이트 메일을 중단해요.',
     button: '수신거부하기',
     successTitle: '수신거부가 완료됐어요',
     successDescription: '이 주소로 업데이트 메일을 보내지 않아요.',
