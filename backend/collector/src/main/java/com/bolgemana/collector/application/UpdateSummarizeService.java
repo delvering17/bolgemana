@@ -3,6 +3,7 @@ package com.bolgemana.collector.application;
 import com.bolgemana.collector.application.summarizer.UpdateSummarizer;
 import com.bolgemana.collector.application.summarizer.dto.SummarizeResult;
 import com.bolgemana.collector.support.error.SummarizeException;
+import com.bolgemana.collector.support.error.SummaryInputTooLongException;
 import com.bolgemana.domain.RawUpdate;
 import com.bolgemana.domain.RawUpdateRepository;
 import org.slf4j.Logger;
@@ -31,15 +32,27 @@ public class UpdateSummarizeService {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    public synchronized void summarize() {
+    public void summarize() {
         for (Long rawUpdateId : rawUpdateRepository.findIdsToSummarize(RawUpdate.MAX_SUMMARIZE_FAILURES)) {
             summarizeBy(rawUpdateId);
         }
     }
 
+    @Transactional(propagation = Propagation.NEVER)
+    public void retry(Long rawUpdateId) {
+        updateSummaryWriter.resetInterruptedOrOversized(rawUpdateId);
+        summarizeBy(rawUpdateId);
+    }
+
     private void summarizeBy(Long rawUpdateId) {
-        RawUpdate rawUpdate = rawUpdateRepository.findById(rawUpdateId).orElse(null);
-        if (rawUpdate == null || !rawUpdate.canSummarize()) {
+        RawUpdate rawUpdate;
+        try {
+            rawUpdate = updateSummaryWriter.claim(rawUpdateId).orElse(null);
+        } catch (RuntimeException e) {
+            log.error("[요약] 선점 실패 rawUpdateId={}", rawUpdateId, e);
+            return;
+        }
+        if (rawUpdate == null) {
             return;
         }
 
@@ -71,7 +84,11 @@ public class UpdateSummarizeService {
                 rawUpdate.getId(), rawUpdate.getToolId(), rawUpdate.getReleaseVersion(), rawUpdate.getSourceUrl(), reason);
 
         try {
-            updateSummaryWriter.markFailed(rawUpdate.getId());
+            if (failure instanceof SummaryInputTooLongException) {
+                updateSummaryWriter.markInputTooLong(rawUpdate.getId());
+            } else {
+                updateSummaryWriter.markFailed(rawUpdate.getId());
+            }
         } catch (RuntimeException e) {
             log.error("[요약] 실패 상태 저장 실패 rawUpdateId={}", rawUpdate.getId(), e);
         }

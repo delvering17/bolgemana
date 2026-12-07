@@ -2,11 +2,13 @@ package com.bolgemana.collector.config;
 
 import com.bolgemana.collector.application.ToolUpdateCollectService;
 import com.bolgemana.collector.application.ToolUpdateFacade;
+import com.bolgemana.collector.application.UpdateSummarizeService;
 import com.bolgemana.time.KoreanTime;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -27,8 +29,15 @@ class CollectorJobs {
 
     @Bean
     @ConditionalOnProperty(name = "bolgemana.collector.run-once", havingValue = "true")
-    ApplicationRunner collectorRunOnce() {
-        return args -> facade.run();
+    ApplicationRunner collectorRunOnce(UpdateSummarizeService summaries, Environment environment) {
+        return args -> {
+            Long rawUpdateId = environment.getProperty("bolgemana.collector.retry-raw-update-id", Long.class);
+            if (rawUpdateId == null) {
+                facade.run();
+            } else {
+                summaries.retry(rawUpdateId);
+            }
+        };
     }
 
     @Bean

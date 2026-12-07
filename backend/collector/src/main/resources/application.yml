@@ -37,3 +37,5 @@ bolgemana:
   collector:
     cron: "${COLLECTOR_CRON:0 30 0 * * *}"
     changelog-since: ${CHANGELOG_SINCE:}
+    # gpt-4o-mini 컨텍스트 128,000 토큰에서 최대 출력 16,384 토큰을 뺀 입력 예산.
+    max-input-tokens: ${SUMMARY_MAX_INPUT_TOKENS:111616}

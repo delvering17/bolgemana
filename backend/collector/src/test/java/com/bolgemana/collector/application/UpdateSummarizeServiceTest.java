@@ -3,6 +3,7 @@ package com.bolgemana.collector.application;
 import com.bolgemana.collector.application.summarizer.UpdateSummarizer;
 import com.bolgemana.collector.application.summarizer.dto.SummarizeResult;
 import com.bolgemana.collector.support.error.SummarizeException;
+import com.bolgemana.collector.support.error.SummaryInputTooLongException;
 import com.bolgemana.collector.support.fixture.GithubReleaseResponseFixture;
 import com.bolgemana.collector.support.fixture.ToolFixture;
 import com.bolgemana.domain.RawUpdate;
@@ -28,6 +29,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -72,6 +78,57 @@ class UpdateSummarizeServiceTest {
 
     @Nested
     class Summarize {
+
+        @Test
+        @DisplayName("모델 호출이 진행 중인 원본은 다른 실행에서 요약하지 않는다")
+        void preventsConcurrentModelCalls() throws Exception {
+            RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
+            CountDownLatch modelStarted = new CountDownLatch(1);
+            CountDownLatch releaseModel = new CountDownLatch(1);
+            givenSummarize(raw).willAnswer(invocation -> {
+                modelStarted.countDown();
+                assertThat(releaseModel.await(5, TimeUnit.SECONDS)).isTrue();
+                return new SummarizeResult("신규 기능", "- 추가된 기능");
+            });
+
+            try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+                Future<?> first = workers.submit(updateSummarizeService::summarize);
+                try {
+                    assertThat(modelStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                    workers.submit(updateSummarizeService::summarize).get(5, TimeUnit.SECONDS);
+                    assertThat(rawUpdateRepository.findById(raw.getId())).hasValueSatisfying(update ->
+                            assertThat(update.getSummarizeStatus()).isEqualTo(SummarizeStatus.SUMMARIZING));
+                } finally {
+                    releaseModel.countDown();
+                }
+                first.get(5, TimeUnit.SECONDS);
+            }
+
+            org.mockito.Mockito.verify(updateSummarizer).summarize(raw.getRawTitle(), raw.getReleaseVersion(), raw.getRawBody());
+            assertThat(updateSummaryRepository.count()).isOne();
+        }
+
+        @Test
+        @DisplayName("긴 원문은 보존하고 모델 한도 조정 후 지정한 건을 다시 시도할 수 있다")
+        void preservesOversizedInputForManualRetry() {
+            RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
+            givenSummarize(raw).willThrow(new SummaryInputTooLongException("요약 입력 토큰 한도 초과"))
+                    .willReturn(new SummarizeResult("신규 기능", "- 추가된 기능"));
+
+            updateSummarizeService.summarize();
+            updateSummarizeService.summarize();
+
+            assertThat(updateSummaryRepository.count()).isZero();
+            assertThat(rawUpdateRepository.findById(raw.getId())).hasValueSatisfying(update -> {
+                assertThat(update.getSummarizeStatus()).isEqualTo(SummarizeStatus.INPUT_TOO_LONG);
+                assertThat(update.getRawBody()).isEqualTo(raw.getRawBody());
+                assertThat(update.getRetryCount()).isZero();
+            });
+
+            updateSummarizeService.retry(raw.getId());
+
+            assertThat(updateSummaryRepository.count()).isOne();
+        }
 
         @Test
         @DisplayName("수집 순서대로 재시도 대상을 처리하고 완료 건과 실패 3회 건을 제외한다")

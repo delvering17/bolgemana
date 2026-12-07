@@ -73,6 +73,18 @@ public class RawUpdate {
                 || (summarizeStatus == SummarizeStatus.FAILED && retryCount < MAX_SUMMARIZE_FAILURES);
     }
 
+    public void startSummarizing() {
+        summarizeStatus = SummarizeStatus.SUMMARIZING;
+    }
+
+    public void markSummaryInputTooLong() {
+        summarizeStatus = SummarizeStatus.INPUT_TOO_LONG;
+    }
+
+    public void resetSummarizing() {
+        summarizeStatus = SummarizeStatus.PENDING;
+    }
+
     public void markSummarized() {
         summarizeStatus = SummarizeStatus.DONE;
     }

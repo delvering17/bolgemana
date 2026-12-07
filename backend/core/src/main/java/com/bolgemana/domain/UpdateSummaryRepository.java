@@ -11,6 +11,8 @@ import java.util.List;
 @Repository
 public interface UpdateSummaryRepository extends JpaRepository<UpdateSummary, Long> {
 
+    boolean existsByRawUpdateId(Long rawUpdateId);
+
     @Query("""
             select u from UpdateSummary u
             where u.digestDate = :date and u.content <> ''

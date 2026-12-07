@@ -2,6 +2,7 @@ package com.bolgemana.collector.application.summarizer;
 
 import com.bolgemana.collector.application.summarizer.dto.SummarizeResult;
 import com.bolgemana.collector.support.error.SummarizeException;
+import com.bolgemana.collector.support.error.SummaryInputTooLongException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -28,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class ReleaseNoteSummarizerTest {
@@ -39,15 +41,23 @@ class ReleaseNoteSummarizerTest {
 
     @BeforeEach
     void setUp() {
-        given(chatModel.getOptions()).willReturn(OpenAiChatOptions.builder().model("gpt-4o-mini").maxRetries(0).build());
         summarizer = new ReleaseNoteSummarizer(
                 ChatClient.builder(chatModel),
                 new ClassPathResource("prompts/release-note-summary-prompt.st"),
-                new ClassPathResource("prompts/release-note-summary-user-prompt.st"));
+                new ClassPathResource("prompts/release-note-summary-user-prompt.st"), 111616);
     }
 
     @Nested
     class Summarize {
+
+        @Test
+        @DisplayName("입력 한도를 초과하면 모델에 요청하지 않는다")
+        void stopsBeforeModelCall() {
+            assertThatThrownBy(() -> summarizer.summarize("Release", null, "update ".repeat(112_000)))
+                    .isInstanceOf(SummaryInputTooLongException.class)
+                    .hasMessageContaining("입력 토큰 추정치");
+            verifyNoInteractions(chatModel);
+        }
 
         @Test
         @DisplayName("태그와 긴 원문 전문을 한 번 전달하고 구조화된 응답을 읽는다")
@@ -55,14 +65,14 @@ class ReleaseNoteSummarizerTest {
             String title = "0.174.0";
             String version = "rust-v0.174.0";
             String body = "- Updated inline code {value}.\n".repeat(1500) + "- Fixed the last change.";
-            given(chatModel.call(any(Prompt.class))).willReturn(response("""
+            modelResponds("""
                     {"title":"rust-v0.174.0 - 오류 수정","content":"- 오류를 수정했다."}
-                    """, FinishReasonCategory.COMPLETED));
+                    """, FinishReasonCategory.COMPLETED);
 
             SummarizeResult result = summarizer.summarize(title, version, body);
 
             assertThat(result).isEqualTo(new SummarizeResult("rust-v0.174.0 - 오류 수정", "- 오류를 수정했다."));
-            var prompt = ArgumentCaptor.forClass(Prompt.class);
+            ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
             verify(chatModel).call(prompt.capture());
             assertThat(prompt.getValue().getUserMessage().getText())
                     .contains("릴리즈 제목\n" + title, "공식 릴리즈 버전\n" + version, "릴리즈 노트 원문\n" + body);
@@ -76,8 +86,7 @@ class ReleaseNoteSummarizerTest {
         @Test
         @DisplayName("JSON이 중간에서 끊기면 출력 한도 오류로 보고한다")
         void reportsOutputLimitBeforeParsing() {
-            given(chatModel.call(any(Prompt.class)))
-                    .willReturn(response("{\"title\":\"", FinishReasonCategory.TRUNCATED));
+            modelResponds("{\"title\":\"", FinishReasonCategory.TRUNCATED);
 
             assertThatThrownBy(() -> summarizer.summarize("Release", null, "본문"))
                     .isInstanceOf(SummarizeException.class)
@@ -88,14 +97,18 @@ class ReleaseNoteSummarizerTest {
         @Test
         @DisplayName("완료된 응답도 JSON 형식이 잘못되면 원인을 보존한다")
         void rejectsMalformedJson() {
-            given(chatModel.call(any(Prompt.class)))
-                    .willReturn(response("{\"title\":\"", FinishReasonCategory.COMPLETED));
+            modelResponds("{\"title\":\"", FinishReasonCategory.COMPLETED);
 
             assertThatThrownBy(() -> summarizer.summarize("Release", null, "본문"))
                     .isInstanceOf(SummarizeException.class)
                     .hasMessageContaining("JSON")
                     .hasCauseInstanceOf(tools.jackson.core.JacksonException.class);
         }
+    }
+
+    private void modelResponds(String content, FinishReasonCategory finishReason) {
+        given(chatModel.getOptions()).willReturn(OpenAiChatOptions.builder().model("gpt-4o-mini").maxRetries(0).build());
+        given(chatModel.call(any(Prompt.class))).willReturn(response(content, finishReason));
     }
 
     private static ChatResponse response(String content, FinishReasonCategory finishReason) {
