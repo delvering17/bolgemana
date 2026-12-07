@@ -1,4 +1,5 @@
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+const requestFailed = '처리하지 못했어요. 잠시 후 다시 시도해 주세요.'
 
 export interface Tool {
   id: number
@@ -18,12 +19,15 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
     response = await fetch(apiBase + path, init)
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new Error('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.')
+    throw new Error('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.', { cause: error })
   }
 
   if (!response.ok) {
-    const problem: { detail?: string } | null = await response.json().catch(() => null)
-    throw new Error(problem?.detail ?? '처리하지 못했어요. 잠시 후 다시 시도해 주세요.')
+    const problem: unknown = await response.json().catch(() => null)
+    if (problem && typeof problem === 'object' && 'detail' in problem && typeof problem.detail === 'string') {
+      throw new Error(problem.detail)
+    }
+    throw new Error(requestFailed)
   }
 
   return response
@@ -38,16 +42,16 @@ async function write(path: string, init: RequestInit): Promise<void> {
   await request(path, init)
 }
 
-function tokenPath(action: string, token: string) {
+function tokenPath(action: 'verify' | 'manage' | 'unsubscribe', token: string): string {
   return `/api/subscriptions/${action}?${new URLSearchParams({ token })}`
 }
 
-function json(method: string, body: object): RequestInit {
+function json(method: 'POST' | 'PUT', body: object): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
 }
 
-export function messageFrom(error: unknown) {
-  return error instanceof Error ? error.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.'
+export function messageFrom(error: unknown): string {
+  return error instanceof Error ? error.message : requestFailed
 }
 
 export const api = {
