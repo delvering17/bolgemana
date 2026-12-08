@@ -51,10 +51,6 @@ public class Tool {
         return tool;
     }
 
-    public void setActive() {
-        this.active = true;
-    }
-
     public void setInactive() {
         this.active = false;
     }
