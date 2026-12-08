@@ -1,6 +1,6 @@
 package com.bolgemana.collector.application.collector;
 
-import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
+import com.bolgemana.collector.application.collector.dto.ChangelogSection;
 import com.bolgemana.domain.Tool;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -12,10 +12,8 @@ import java.net.URI;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,29 +27,21 @@ final class DatedChangelogParser {
     private DatedChangelogParser() {
     }
 
-    static List<CollectedUpdate> parse(Tool tool, URI page, String payload, MediaType contentType) {
+    static List<ChangelogSection> parse(Tool tool, URI page, String payload, MediaType contentType) {
         boolean html = contentType != null && MediaType.TEXT_HTML.isCompatibleWith(contentType);
         List<DatedSection> sections = html ? readHtml(payload) : readMarkdown(payload);
-        Map<LocalDate, DatedSection> sectionsByDate = new LinkedHashMap<>();
+        List<ChangelogSection> changelog = new ArrayList<>();
         for (DatedSection section : sections) {
-            if (section.body().toString().isBlank()) {
+            String body = section.body().toString().strip();
+            if (body.isEmpty()) {
                 continue;
             }
-            DatedSection firstOnDate = sectionsByDate.putIfAbsent(section.date(), section);
-            if (firstOnDate != null) {
-                firstOnDate.body().append('\n').append(section.body());
-            }
-        }
-
-        List<CollectedUpdate> updates = new ArrayList<>();
-        for (DatedSection section : sectionsByDate.values()) {
             LocalDate date = section.date();
             String anchor = section.anchor().isBlank() ? fallbackAnchor(tool.getSlug(), date) : section.anchor();
             String source = UriComponentsBuilder.fromUri(page).fragment(anchor).build(true).toUriString();
-            updates.add(new CollectedUpdate(date.toString(), tool.getDisplayName() + " · " + date, null,
-                    section.body().toString().strip(), source, date.atStartOfDay()));
+            changelog.add(new ChangelogSection(date, tool.getDisplayName() + " · " + date, body, source));
         }
-        return List.copyOf(updates);
+        return List.copyOf(changelog);
     }
 
     private static String fallbackAnchor(String slug, LocalDate date) {

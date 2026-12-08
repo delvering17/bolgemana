@@ -1,5 +1,6 @@
 package com.bolgemana.collector.application.collector;
 
+import com.bolgemana.collector.application.collector.dto.ChangelogSection;
 import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
 import com.bolgemana.collector.application.collector.dto.UpdateCollectResult;
 import com.bolgemana.collector.infrastructure.ChangelogClient;
@@ -53,19 +54,17 @@ class HtmlChangelogCollectorTest {
         }
 
         @Test
-        @DisplayName("Gemini의 같은 날짜에 여러 본문이 있으면 첫 앵커를 유지하고 모두 수집한다")
+        @DisplayName("Gemini의 같은 날짜에 여러 섹션이 있으면 본문과 앵커를 각각 유지한다")
         void collectsDatedGeminiMarkdown() {
             var url = URI.create("https://ai.google.dev/gemini-api/docs/changelog");
             given(client.get(url, null)).willReturn(ResponseEntity.ok().contentType(MediaType.valueOf("text/markdown"))
                     .body(ChangelogFixture.GEMINI_MARKDOWN));
             UpdateCollectResult collected = new HtmlChangelogCollector(client, "2026-12-04")
                     .execute(tool("gemini-api", "Gemini API", url));
-            assertThat(collected.updates()).singleElement().satisfies(entry -> {
-                assertThat(entry.externalId()).isEqualTo("2026-12-04");
-                assertThat(entry.releaseVersion()).isNull();
-                assertThat(entry.sourceUrl()).isEqualTo(url + "#12-04-2026");
-                assertThat(entry.body()).contains("Caching change", "API change").doesNotContain("Historical change");
-            });
+            assertThat(collected.changelogSections()).extracting(ChangelogSection::date, ChangelogSection::sourceUrl, ChangelogSection::body)
+                    .containsExactly(
+                            tuple(DATE.toLocalDate(), url + "#12-04-2026", "* **Caching change**. Updated caching behavior."),
+                            tuple(DATE.toLocalDate(), url + "#12-04-2026-addendum", "* **API change**. Added a feature to the API."));
         }
 
         @Test
@@ -74,11 +73,11 @@ class HtmlChangelogCollectorTest {
             var url = URI.create("https://platform.claude.com/docs/en/release-notes/overview");
             given(client.get(url, null)).willReturn(ResponseEntity.ok().contentType(MediaType.TEXT_HTML)
                     .body(ChangelogFixture.CLAUDE_HTML));
-            List<CollectedUpdate> entries = new HtmlChangelogCollector(client, "")
-                    .execute(tool("claude-platform", "Claude Platform", url)).updates();
-            assertThat(entries).extracting(CollectedUpdate::publishedAt, CollectedUpdate::body)
-                    .containsExactly(tuple(DATE, "API feature released."),
-                            tuple(DATE.minusDays(1), "New configuration option."));
+            List<ChangelogSection> entries = new HtmlChangelogCollector(client, "")
+                    .execute(tool("claude-platform", "Claude Platform", url)).changelogSections();
+            assertThat(entries).extracting(ChangelogSection::date, ChangelogSection::body)
+                    .containsExactly(tuple(DATE.toLocalDate(), "API feature released."),
+                            tuple(DATE.toLocalDate().minusDays(1), "New configuration option."));
         }
 
         @Test

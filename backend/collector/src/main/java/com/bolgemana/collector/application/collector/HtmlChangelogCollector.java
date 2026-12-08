@@ -1,5 +1,6 @@
 package com.bolgemana.collector.application.collector;
 
+import com.bolgemana.collector.application.collector.dto.ChangelogSection;
 import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
 import com.bolgemana.collector.application.collector.dto.UpdateCollectResult;
 import com.bolgemana.collector.infrastructure.ChangelogClient;
@@ -8,6 +9,7 @@ import com.bolgemana.domain.SourceType;
 import com.bolgemana.domain.Tool;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
@@ -49,14 +51,8 @@ class HtmlChangelogCollector implements UpdateCollector {
             }
 
             String payload = response.getBody();
-            MediaType contentType = response.getHeaders().getContentType();
-            List<CollectedUpdate> updates = payload == null ? List.of() : parse(tool, uri, payload, contentType);
-            if (updates.isEmpty()) {
-                throw new CollectException("공식 변경 이력에서 항목을 찾지 못했습니다.", response.getStatusCode(), null, null);
-            }
-            List<CollectedUpdate> selected = since == null ? updates : updates.stream()
-                    .filter(update -> !update.publishedAt().toLocalDate().isBefore(since)).toList();
-            return UpdateCollectResult.modified(since == null ? response.getHeaders().getETag() : null, selected);
+            String newEtag = since == null ? response.getHeaders().getETag() : null;
+            return parse(tool, uri, payload, response.getHeaders().getContentType(), response.getStatusCode(), newEtag);
         } catch (RestClientResponseException e) {
             throw new CollectException("공식 변경 이력 요청에 실패했습니다.", e.getStatusCode(), null, e);
         } catch (RestClientException e) {
@@ -64,10 +60,31 @@ class HtmlChangelogCollector implements UpdateCollector {
         }
     }
 
-    private static List<CollectedUpdate> parse(Tool tool, URI uri, String payload, MediaType type) {
-        if (tool.getSlug().equals("antigravity")) {
-            return AntigravityChangelogParser.parse(payload, uri);
+    private UpdateCollectResult parse(Tool tool, URI uri, String payload, MediaType type, HttpStatusCode status, String newEtag) {
+        if (payload == null) {
+            throw emptyChangelog(status);
         }
-        return DatedChangelogParser.parse(tool, uri, payload, type);
+        if (tool.getSlug().equals("antigravity")) {
+            List<CollectedUpdate> updates = AntigravityChangelogParser.parse(payload, uri);
+            if (updates.isEmpty()) {
+                throw emptyChangelog(status);
+            }
+            return UpdateCollectResult.modified(newEtag, updates.stream()
+                    .filter(update -> includes(update.publishedAt().toLocalDate())).toList());
+        }
+
+        List<ChangelogSection> sections = DatedChangelogParser.parse(tool, uri, payload, type);
+        if (sections.isEmpty()) {
+            throw emptyChangelog(status);
+        }
+        return UpdateCollectResult.datedChangelog(newEtag, sections.stream().filter(section -> includes(section.date())).toList());
+    }
+
+    private boolean includes(LocalDate date) {
+        return since == null || !date.isBefore(since);
+    }
+
+    private static CollectException emptyChangelog(HttpStatusCode status) {
+        return new CollectException("공식 변경 이력에서 항목을 찾지 못했습니다.", status, null, null);
     }
 }

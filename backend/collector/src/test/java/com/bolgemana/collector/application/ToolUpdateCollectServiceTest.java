@@ -80,9 +80,33 @@ class ToolUpdateCollectServiceTest {
             toolUpdateCollectService.collect();
             toolUpdateCollectService.collect();
 
-            assertThat(rawUpdateRepository.findAll()).extracting(RawUpdate::getRawBody)
-                    .containsExactlyInAnyOrder("* **Caching change**. Updated caching behavior.",
-                            "* Historical change.", "* **API change**. Added a feature to the API.");
+            assertThat(rawUpdateRepository.findAll()).extracting(RawUpdate::getRawBody, RawUpdate::getSourceUrl)
+                    .containsExactlyInAnyOrder(
+                            tuple("* **Caching change**. Updated caching behavior.", uri + "#12-04-2026"),
+                            tuple("* Historical change.", uri + "#11-30-2026"),
+                            tuple("* **API change**. Added a feature to the API.", uri + "#12-04-2026-addendum"));
+        }
+
+        @Test
+        @DisplayName("날짜별로 합쳐 저장한 기존 본문은 섹션 단위 파싱 이후에도 다시 저장하지 않는다")
+        void preservesPreviouslyGroupedChangelog() {
+            URI uri = URI.create("https://ai.google.dev/gemini-api/docs/changelog");
+            LocalDateTime date = LocalDateTime.of(2026, 12, 4, 0, 0);
+            Tool tool = toolRepository.save(Tool.create("gemini-api", "Gemini API", SourceType.HTML_CHANGELOG, uri.toString(), date));
+            String body = """
+                    * **Caching change**. Updated caching behavior.
+
+                    * **API change**. Added a feature to the API.
+                    """.strip();
+            CollectedUpdate legacy = new CollectedUpdate("2026-12-04", "Gemini API · 2026-12-04", null, body, uri + "#12-04-2026", date);
+            rawUpdateRepository.save(legacy.toRawUpdate(tool.getId(), date));
+            given(changelogClient.get(uri, null)).willReturn(ResponseEntity.ok()
+                    .contentType(MediaType.valueOf("text/markdown")).body(ChangelogFixture.GEMINI_MARKDOWN));
+
+            toolUpdateCollectService.collect();
+
+            assertThat(rawUpdateRepository.findAll()).extracting(RawUpdate::getExternalId, RawUpdate::getRawBody)
+                    .containsExactlyInAnyOrder(tuple("2026-12-04", body), tuple("2026-11-30", "* Historical change."));
         }
 
         @Test
@@ -105,7 +129,8 @@ class ToolUpdateCollectServiceTest {
             assertThat(rawUpdateRepository.findAll())
                     .extracting(RawUpdate::getExternalId, RawUpdate::getToolId)
                     .containsExactlyInAnyOrder(
-                            tuple("2026-12-04", changelog.getId()), tuple("2026-11-30", changelog.getId()));
+                            tuple("2026-12-04", changelog.getId()), tuple("2026-12-04:section:1", changelog.getId()),
+                            tuple("2026-11-30", changelog.getId()));
             assertThat(toolRepository.findById(github.getId()).orElseThrow().getEtag()).isNull();
             assertThat(toolRepository.findById(changelog.getId()).orElseThrow().getEtag()).isEqualTo("\"gemini-etag\"");
         }
