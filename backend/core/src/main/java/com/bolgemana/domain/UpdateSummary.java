@@ -45,11 +45,11 @@ public class UpdateSummary {
     protected UpdateSummary() {
     }
 
-    public static UpdateSummary create(RawUpdate rawUpdate, String title, String content, LocalDateTime summarizedAt) {
+    public static UpdateSummary create(RawUpdate rawUpdate, String title, String content, LocalDateTime summarizedAt, LocalDate digestDate) {
         UpdateSummary summary = new UpdateSummary();
         summary.rawUpdateId = rawUpdate.getId();
         summary.toolId = rawUpdate.getToolId();
-        summary.digestDate = summarizedAt.toLocalDate();
+        summary.digestDate = digestDate;
         summary.title = title;
         summary.content = content;
         summary.sourceUrl = rawUpdate.getSourceUrl();

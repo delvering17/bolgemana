@@ -5,10 +5,13 @@ import com.bolgemana.domain.RawUpdateRepository;
 import com.bolgemana.domain.SummarizeStatus;
 import com.bolgemana.domain.UpdateSummary;
 import com.bolgemana.domain.UpdateSummaryRepository;
+import com.bolgemana.time.DigestCalendar;
 import com.bolgemana.time.KoreanTime;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Component
@@ -16,10 +19,13 @@ class UpdateSummaryWriter {
 
     private final RawUpdateRepository rawUpdateRepository;
     private final UpdateSummaryRepository updateSummaryRepository;
+    private final DigestCalendar digestCalendar;
 
-    UpdateSummaryWriter(RawUpdateRepository rawUpdateRepository, UpdateSummaryRepository updateSummaryRepository) {
+    UpdateSummaryWriter(RawUpdateRepository rawUpdateRepository, UpdateSummaryRepository updateSummaryRepository,
+                        @Value(DigestCalendar.CRON_PROPERTY) String digestCron) {
         this.rawUpdateRepository = rawUpdateRepository;
         this.updateSummaryRepository = updateSummaryRepository;
+        this.digestCalendar = new DigestCalendar(digestCron);
     }
 
     @Transactional
@@ -38,8 +44,10 @@ class UpdateSummaryWriter {
                 && updateSummaryRepository.existsByRawUpdateId(rawUpdateId)) {
             return;
         }
+        LocalDateTime summarizedAt = KoreanTime.now();
         rawUpdate.markSummarized();
-        updateSummaryRepository.save(UpdateSummary.create(rawUpdate, title, content, KoreanTime.now()));
+        updateSummaryRepository.save(
+                UpdateSummary.create(rawUpdate, title, content, summarizedAt, digestCalendar.issueDate(summarizedAt)));
     }
 
     @Transactional

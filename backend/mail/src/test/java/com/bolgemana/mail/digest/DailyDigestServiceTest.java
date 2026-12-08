@@ -1,6 +1,7 @@
 package com.bolgemana.mail.digest;
 
 import com.bolgemana.domain.*;
+import com.bolgemana.time.DigestCalendar;
 import com.bolgemana.time.KoreanTime;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
@@ -37,11 +38,13 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
+        "bolgemana.digest.cron=-",
         "bolgemana.subscription.frontend-base-url=https://frontend.example.test",
         "bolgemana.subscription.sender=no-reply@example.test"
 })
 class DailyDigestServiceTest {
 
+    private static final DigestCalendar MANUAL_DIGEST_CALENDAR = new DigestCalendar("-");
     private static final LocalDate DIGEST_DATE = LocalDate.of(2026, 12, 2);
     private static final LocalDateTime KST_MIDNIGHT = DIGEST_DATE.atStartOfDay();
 
@@ -107,7 +110,7 @@ class DailyDigestServiceTest {
             UpdateSummary update = saveUpdate(codex, "Codex 신규 기능", "- 한국어 변경 사항 <script> 테스트", KST_MIDNIGHT);
             UpdateSummary claudeUpdate = saveUpdate(claude, "Claude 변경 사항", "- 설정이 추가됐다.", KST_MIDNIGHT);
             saveUpdate(gemini, "본문 없는 요약", "", KST_MIDNIGHT);
-            saveUpdate(codex, "어제 요약", "- 제외 대상", KST_MIDNIGHT.minusSeconds(1));
+            saveUpdate(codex, "어제 요약", "- 제외 대상", KST_MIDNIGHT.minusDays(1));
 
             doAnswer(invocation -> {
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
@@ -138,6 +141,27 @@ class DailyDigestServiceTest {
                             DailyMailDelivery::getStatus, DailyMailDelivery::getSummaryIds)
                     .containsExactly(tuple(active.getId(), DIGEST_DATE, DeliveryStatus.SENT,
                             List.of(update.getId(), claudeUpdate.getId())));
+        }
+
+        @Test
+        @DisplayName("09:10부터 완료된 요약은 다음 날 뉴스레터에 한 번만 포함한다")
+        void sendsLateSummariesInTheNextIssue() {
+            Subscriber subscriber = addSubscriber("cutoff", codex);
+            LocalDateTime cutoff = DIGEST_DATE.atTime(9, 10);
+            UpdateSummary beforeCutoff = saveUpdate(codex, "당일 요약", "- 당일 변경 사항", cutoff.minusSeconds(1));
+            UpdateSummary atCutoff = saveUpdate(codex, "마감 시각 요약", "- 마감 시각 변경 사항", cutoff);
+            UpdateSummary afterCutoff = saveUpdate(codex, "마감 후 요약", "- 마감 후 변경 사항", cutoff.plusSeconds(1));
+
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0, List.of()));
+            assertThat(digest.sendFor(DIGEST_DATE.plusDays(1))).isEqualTo(new DigestSendSummary(1, 0, 0, List.of()));
+            assertThat(digest.sendFor(DIGEST_DATE.plusDays(1))).isEqualTo(new DigestSendSummary(0, 1, 0, List.of()));
+
+            assertThat(deliveries.findAll())
+                    .extracting(DailyMailDelivery::getSubscriberId, DailyMailDelivery::getDigestDate, DailyMailDelivery::getSummaryIds)
+                    .containsExactlyInAnyOrder(
+                            tuple(subscriber.getId(), DIGEST_DATE, List.of(beforeCutoff.getId())),
+                            tuple(subscriber.getId(), DIGEST_DATE.plusDays(1), List.of(atCutoff.getId(), afterCutoff.getId())));
+            verify(smtp, times(2)).send(any(MimeMessagePreparator.class));
         }
 
         @Test
@@ -283,6 +307,6 @@ class DailyDigestServiceTest {
     private UpdateSummary saveUpdate(Tool tool, String title, String content, LocalDateTime when) {
         RawUpdate raw = rawUpdates.save(RawUpdate.create(tool.getId(), title, "a".repeat(64), title, null, content,
                 "https://example.test/releases/detail", when, when));
-        return summaries.save(UpdateSummary.create(raw, title, content, when));
+        return summaries.save(UpdateSummary.create(raw, title, content, when, MANUAL_DIGEST_CALENDAR.issueDate(when)));
     }
 }

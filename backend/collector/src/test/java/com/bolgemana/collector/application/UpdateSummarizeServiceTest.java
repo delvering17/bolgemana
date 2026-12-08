@@ -52,7 +52,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = "bolgemana.digest.cron=0 0 0 * * *")
 @ExtendWith(OutputCaptureExtension.class)
 class UpdateSummarizeServiceTest {
 
@@ -206,17 +206,17 @@ class UpdateSummarizeServiceTest {
                         return retryResult;
                     });
 
-            LocalDate startDate = KoreanTime.today();
+            LocalDate firstIssueDate = KoreanTime.today().plusDays(1);
             updateSummarizeService.summarize();
             updateSummarizeService.summarize();
-            LocalDate endDate = KoreanTime.today();
+            LocalDate lastIssueDate = KoreanTime.today().plusDays(1);
 
             InOrder calls = inOrder(updateSummarizer);
             calls.verify(updateSummarizer).summarize(retryable.getRawTitle(), retryable.getReleaseVersion(), retryable.getRawBody());
             calls.verify(updateSummarizer).summarize(pending.getRawTitle(), pending.getReleaseVersion(), pending.getRawBody());
             verifyNoMoreInteractions(updateSummarizer);
             assertThat(updateSummaryRepository.findAll())
-                    .allSatisfy(summary -> assertThat(summary.getDigestDate()).isBetween(startDate, endDate))
+                    .allSatisfy(summary -> assertThat(summary.getDigestDate()).isBetween(firstIssueDate, lastIssueDate))
                     .extracting(UpdateSummary::getRawUpdateId, UpdateSummary::getToolId,
                             UpdateSummary::getTitle, UpdateSummary::getContent, UpdateSummary::getSourceUrl)
                     .containsExactlyInAnyOrder(
@@ -325,7 +325,7 @@ class UpdateSummarizeServiceTest {
         @DisplayName("기존 요약 행이 있으면 원본 상태와 관계없이 모델을 다시 호출하지 않는다")
         void skipsAnExistingSummary() {
             RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
-            updateSummaryRepository.save(UpdateSummary.create(raw, "기존 요약", "- 신규 기능", COLLECTED_AT));
+            updateSummaryRepository.save(UpdateSummary.create(raw, "기존 요약", "- 신규 기능", COLLECTED_AT, COLLECTED_AT.toLocalDate()));
 
             updateSummarizeService.summarize();
 
