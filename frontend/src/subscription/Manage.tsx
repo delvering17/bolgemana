@@ -9,7 +9,8 @@ import { ToolPicker, useToolSelection } from './ToolPicker'
 export function Manage({ token }: { token: string }) {
   const load = useCallback(
     async (signal: AbortSignal) => {
-      const [settings, tools] = await Promise.all([api.settings(token, signal), api.tools(signal)])
+      const settings = await api.settings(token, signal)
+      const tools = await api.tools(signal)
       return { settings, tools }
     },
     [token],
