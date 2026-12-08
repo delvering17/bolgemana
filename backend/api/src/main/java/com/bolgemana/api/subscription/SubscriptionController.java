@@ -18,20 +18,22 @@ import java.util.List;
 class SubscriptionController {
 
     private final SubscriptionService service;
+    private final SubscriptionRegistration registration;
 
-    SubscriptionController(SubscriptionService service) {
+    SubscriptionController(SubscriptionService service, SubscriptionRegistration registration) {
         this.service = service;
+        this.registration = registration;
     }
 
     @PostMapping
     ResponseEntity<Void> subscribe(@Valid @RequestBody SubscribeRequest request) {
-        service.subscribe(request.email(), request.toolIds());
+        registration.subscribe(request.email(), request.toolIds());
         return ResponseEntity.accepted().build();
     }
 
     @PostMapping("/verify")
     ResponseEntity<Void> verify(@RequestParam("token") String token) {
-        service.verify(token);
+        registration.verify(token);
         return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 

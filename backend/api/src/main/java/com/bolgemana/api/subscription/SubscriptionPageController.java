@@ -19,10 +19,12 @@ import java.util.List;
 class SubscriptionPageController {
 
     private final SubscriptionService subscriptions;
+    private final SubscriptionRegistration registration;
     private final ToolRepository tools;
 
-    SubscriptionPageController(SubscriptionService subscriptions, ToolRepository tools) {
+    SubscriptionPageController(SubscriptionService subscriptions, SubscriptionRegistration registration, ToolRepository tools) {
         this.subscriptions = subscriptions;
+        this.registration = registration;
         this.tools = tools;
     }
 
@@ -33,7 +35,7 @@ class SubscriptionPageController {
 
     @PostMapping(value = "/verify", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     ModelAndView verify(@RequestParam("token") String token, HttpServletResponse response) {
-        subscriptions.verify(token);
+        registration.verify(token);
         return tokenPage("subscription-verified", response);
     }
 
