@@ -88,7 +88,8 @@ public class RawUpdate {
 
     public void resetSummarizing() {
         if (summarizeStatus != SummarizeStatus.SUMMARIZING && summarizeStatus != SummarizeStatus.INPUT_TOO_LONG) {
-            throw new IllegalStateException("요약 재실행 대상이 아닙니다. rawUpdateId=" + id);
+            throw new IllegalStateException("요약 재실행 대상이 아닙니다. rawUpdateId=%s, currentStatus=%s, allowedStatuses=[%s, %s]"
+                    .formatted(id, summarizeStatus, SummarizeStatus.SUMMARIZING, SummarizeStatus.INPUT_TOO_LONG));
         }
         summarizeStatus = SummarizeStatus.PENDING;
     }
@@ -106,7 +107,8 @@ public class RawUpdate {
 
     private void requireSummarizing() {
         if (summarizeStatus != SummarizeStatus.SUMMARIZING) {
-            throw new IllegalStateException("요약 작업을 선점하지 않았습니다. rawUpdateId=" + id);
+            throw new IllegalStateException("요약 작업을 선점하지 않았습니다. rawUpdateId=%s, currentStatus=%s, expectedStatus=%s"
+                    .formatted(id, summarizeStatus, SummarizeStatus.SUMMARIZING));
         }
     }
 

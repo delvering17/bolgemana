@@ -49,7 +49,8 @@ public class DailyMailDelivery {
 
     public void reserve(List<Long> summaryIds) {
         if (status != DeliveryStatus.RESERVED && status != DeliveryStatus.FAILED) {
-            throw new IllegalStateException("다시 예약할 수 없는 발송입니다. deliveryId=" + id);
+            throw new IllegalStateException("다시 예약할 수 없는 발송입니다. deliveryId=%s, currentStatus=%s, allowedStatuses=[%s, %s]"
+                    .formatted(id, status, DeliveryStatus.RESERVED, DeliveryStatus.FAILED));
         }
         status = DeliveryStatus.RESERVED;
         this.summaryIds = List.copyOf(summaryIds);
@@ -80,7 +81,8 @@ public class DailyMailDelivery {
 
     private void requirePending() {
         if (status != DeliveryStatus.PENDING) {
-            throw new IllegalStateException("SMTP 결과를 기록할 수 없는 발송입니다. deliveryId=" + id);
+            throw new IllegalStateException("SMTP 결과를 기록할 수 없는 발송입니다. deliveryId=%s, currentStatus=%s, expectedStatus=%s"
+                    .formatted(id, status, DeliveryStatus.PENDING));
         }
     }
 

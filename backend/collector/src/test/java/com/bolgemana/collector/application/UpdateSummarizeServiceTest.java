@@ -153,6 +153,21 @@ class UpdateSummarizeServiceTest {
         }
 
         @Test
+        @DisplayName("완료된 요약을 재실행하면 현재 상태와 재실행 가능 상태를 알려준다")
+        void explainsRejectedRetry() {
+            RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
+            raw.startSummarizing();
+            raw.markSummarized();
+            rawUpdateRepository.save(raw);
+
+            assertThatThrownBy(() -> updateSummarizeService.retry(raw.getId()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("rawUpdateId=" + raw.getId(), "currentStatus=DONE",
+                            "allowedStatuses=[SUMMARIZING, INPUT_TOO_LONG]");
+            verifyNoInteractions(updateSummarizer);
+        }
+
+        @Test
         @DisplayName("수집 순서대로 재시도 대상을 처리하고 완료 건과 실패 3회 건을 제외한다")
         void summarizesEligibleUpdatesInCollectedOrder() {
             RawUpdate pending = saveRawUpdate(101L, "0.174.1", COLLECTED_AT.plusSeconds(1));

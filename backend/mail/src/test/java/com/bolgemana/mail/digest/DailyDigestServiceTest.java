@@ -240,6 +240,9 @@ class DailyDigestServiceTest {
 
             digestDeliveries.reconcile(accepted, true);
             digestDeliveries.reconcile(rejected, false);
+            assertThatThrownBy(() -> digestDeliveries.reconcile(accepted, false))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("deliveryId=" + accepted, "currentStatus=SENT", "expectedStatus=PENDING");
 
             assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0, List.of()));
             verify(smtp).send(any(MimeMessagePreparator.class));
