@@ -15,6 +15,8 @@ import java.util.Set;
 @Repository
 public interface RawUpdateRepository extends JpaRepository<RawUpdate, Long> {
 
+    boolean existsByToolId(Long toolId);
+
     @Query("select r.externalId from RawUpdate r where r.toolId = :toolId and r.externalId in :externalIds")
     Set<String> findAllExistingIds(@Param("toolId") Long toolId, @Param("externalIds") List<String> externalIds);
 

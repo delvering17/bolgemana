@@ -31,40 +31,56 @@ public class ToolUpdateCollectService {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    public void collect() {
+    public CollectionRun collect() {
         List<Tool> toolList = toolRepository.findAllByActiveIsTrueOrderByIdAsc();
+        int failed = 0;
 
         for (Tool tool : toolList) {
-            try {
-                UpdateCollector collector = updateCollectorList.stream()
-                        .filter(candidate -> candidate.support(tool))
-                        .findFirst()
-                        .orElseThrow(NotSupportToolException::new);
-                collectBy(tool, collector);
-            } catch (ExternalApiException e) {
-                logFailure(tool, e.getErrorCode(), e.getErrorHttpStatus(), e.getMessage(), e.getCause());
-            } catch (NotSupportToolException e) {
-                logFailure(tool, e.getErrorCode(), null, e.getMessage(), null);
-            } catch (RuntimeException e) {
-                logFailure(tool, "COLLECT_SOURCE_PROCESSING_FAILED", null, "수집 원본 처리 중 오류가 발생했습니다.", e);
+            if (!collectTool(tool)) {
+                failed++;
             }
         }
+        CollectionRun run = new CollectionRun(toolList.size(), failed);
+        log.info("[수집] 실행 결과 {}", run);
+        return run;
     }
 
-    private void collectBy(Tool tool, UpdateCollector collector) {
-        UpdateCollectResult collected = collector.execute(tool);
+    private boolean collectTool(Tool tool) {
+        UpdateCollectResult collected;
+        try {
+            UpdateCollector collector = updateCollectorList.stream()
+                    .filter(candidate -> candidate.support(tool))
+                    .findFirst()
+                    .orElseThrow(NotSupportToolException::new);
+            collected = collector.execute(tool);
+        } catch (ExternalApiException e) {
+            logFailure(tool, e.getErrorCode(), e.getErrorHttpStatus(), e.getMessage(), e.getCause());
+            return false;
+        } catch (NotSupportToolException e) {
+            logFailure(tool, e.getErrorCode(), null, e.getMessage(), null);
+            return false;
+        } catch (RuntimeException e) {
+            logFailure(tool, "COLLECT_SOURCE_PROCESSING_FAILED", null, "수집 원본 처리 중 오류가 발생했습니다.", e);
+            return false;
+        }
+
         if (collected.sourceModified()) {
             try {
                 writer.save(tool.getId(), tool.getEtag(), collected);
             } catch (RuntimeException e) {
                 logFailure(tool, "COLLECT_SAVE_FAILED", null, "수집 결과를 저장하지 못했습니다.", e);
+                return false;
             }
         }
+        return true;
     }
 
     private void logFailure(Tool tool, String code, HttpStatusCode status, String reason, Throwable cause) {
         log.warn("[수집] 실패 slug={}, sourceType={}, code={}, httpStatus={}, reason={}, cause={}",
                 tool.getSlug(), tool.getSourceType(), code, status == null ? null : status.value(), reason,
                 cause == null ? null : cause.getClass().getSimpleName());
+    }
+
+    public record CollectionRun(int sourceCount, int failedCount) {
     }
 }

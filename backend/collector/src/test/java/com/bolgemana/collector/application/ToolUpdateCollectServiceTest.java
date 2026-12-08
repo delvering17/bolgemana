@@ -1,5 +1,6 @@
 package com.bolgemana.collector.application;
 
+import com.bolgemana.collector.application.ToolUpdateCollectService.CollectionRun;
 import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
 import com.bolgemana.collector.infrastructure.ChangelogClient;
 import com.bolgemana.collector.infrastructure.GithubReleaseClient;
@@ -34,6 +35,7 @@ import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ExtendWith(OutputCaptureExtension.class)
@@ -130,7 +132,7 @@ class ToolUpdateCollectServiceTest {
                         .body(ChangelogFixture.GEMINI_MARKDOWN);
             });
 
-            toolUpdateCollectService.collect();
+            assertThat(toolUpdateCollectService.collect()).isEqualTo(new CollectionRun(3, 2));
 
             assertThat(output.getOut())
                     .contains("slug=unconfigured, sourceType=HTML_CHANGELOG, code=COLLECT_UNSUPPORTED_SOURCE")
@@ -142,6 +144,31 @@ class ToolUpdateCollectServiceTest {
                             tuple("2026-11-30", changelog.getId()));
             assertThat(toolRepository.findById(github.getId()).orElseThrow().getEtag()).isNull();
             assertThat(toolRepository.findById(changelog.getId()).orElseThrow().getEtag()).isEqualTo("\"gemini-etag\"");
+        }
+
+        @Test
+        @DisplayName("GitHub 첫 페이지에 정식 릴리즈가 없으면 기존 수집 지점까지 다음 페이지를 읽는다")
+        void collectsGithubReleasesPastPrereleases() {
+            Tool tool = toolRepository.save(ToolFixture.of("codex", "Codex"));
+            GithubReleaseResponse known = GithubReleaseResponseFixture.official(100L, "0.174.0");
+            rawUpdateRepository.save(known.toCollectedUpdate().toRawUpdate(tool.getId(), LocalDateTime.of(2026, 12, 1, 0, 0)));
+            URI firstPage = URI.create(tool.getSourceUrl() + "?per_page=30&page=1");
+            URI secondPage = URI.create(tool.getSourceUrl() + "?per_page=30&page=2");
+            given(githubReleaseClient.getReleases(firstPage, null)).willReturn(ResponseEntity.ok().eTag("\"first\"")
+                    .header(HttpHeaders.LINK, "<" + secondPage + ">; rel=\"next\"")
+                    .body(List.of(GithubReleaseResponseFixture.prerelease(102L))));
+            given(githubReleaseClient.getReleases(secondPage, null)).willReturn(ResponseEntity.ok().eTag("\"second\"")
+                    .header(HttpHeaders.LINK, "<" + tool.getSourceUrl() + "?per_page=30&page=3>; rel=\"next\"")
+                    .body(List.of(GithubReleaseResponseFixture.official(101L, "0.175.0"), known)));
+
+            assertThat(toolUpdateCollectService.collect()).isEqualTo(new CollectionRun(1, 0));
+
+            assertThat(rawUpdateRepository.findAll()).extracting(RawUpdate::getExternalId)
+                    .containsExactlyInAnyOrder("100", "101");
+            assertThat(toolRepository.findById(tool.getId()).orElseThrow().getEtag()).isEqualTo("\"first\"");
+            org.mockito.Mockito.verify(githubReleaseClient).getReleases(firstPage, null);
+            org.mockito.Mockito.verify(githubReleaseClient).getReleases(secondPage, null);
+            verifyNoMoreInteractions(githubReleaseClient);
         }
 
         @Test

@@ -1,6 +1,8 @@
 package com.bolgemana.collector.config;
 
 import com.bolgemana.collector.application.SummaryOutcome;
+import com.bolgemana.collector.application.ToolUpdateCollectService;
+import com.bolgemana.collector.application.ToolUpdateCollectService.CollectionRun;
 import com.bolgemana.collector.application.ToolUpdateFacade;
 import com.bolgemana.collector.application.UpdateSummarizeService;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +28,9 @@ class CollectorJobsTest {
     @Mock
     private UpdateSummarizeService summaries;
 
+    @Mock
+    private ToolUpdateCollectService collector;
+
     @Nested
     class RunOnce {
 
@@ -40,6 +45,28 @@ class CollectorJobsTest {
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("rawUpdateId=42", "outcome=FAILED");
             verifyNoInteractions(facade);
+        }
+
+        @Test
+        @DisplayName("전체 파이프라인 실행에서 수집이 실패하면 명령에 실패 건수를 반환한다")
+        void failsRunOnceWhenSourceFails() {
+            given(facade.run()).willReturn(new CollectionRun(3, 1));
+            ApplicationRunner runner = new CollectorJobs(facade).collectorRunOnce(summaries, new MockEnvironment());
+
+            assertThatThrownBy(() -> runner.run(new DefaultApplicationArguments()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("sourceCount=3", "failedCount=1");
+        }
+
+        @Test
+        @DisplayName("수집 전용 실행도 전체 수집 실패를 전달한다")
+        void failsCollectOnlyWhenAllSourcesFail() {
+            given(collector.collect()).willReturn(new CollectionRun(1, 1));
+            ApplicationRunner runner = new CollectorJobs(facade).collectOnly(collector);
+
+            assertThatThrownBy(() -> runner.run(new DefaultApplicationArguments()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("sourceCount=1", "failedCount=1");
         }
     }
 }

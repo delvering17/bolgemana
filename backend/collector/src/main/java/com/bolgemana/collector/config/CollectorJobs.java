@@ -2,6 +2,7 @@ package com.bolgemana.collector.config;
 
 import com.bolgemana.collector.application.SummaryOutcome;
 import com.bolgemana.collector.application.ToolUpdateCollectService;
+import com.bolgemana.collector.application.ToolUpdateCollectService.CollectionRun;
 import com.bolgemana.collector.application.ToolUpdateFacade;
 import com.bolgemana.collector.application.UpdateSummarizeService;
 import com.bolgemana.time.KoreanTime;
@@ -34,7 +35,7 @@ class CollectorJobs {
         return args -> {
             Long rawUpdateId = environment.getProperty("bolgemana.collector.retry-raw-update-id", Long.class);
             if (rawUpdateId == null) {
-                facade.run();
+                requireSuccessfulCollection(facade.run());
             } else {
                 SummaryOutcome outcome = summaries.retry(rawUpdateId);
                 if (outcome != SummaryOutcome.COMPLETED) {
@@ -47,6 +48,13 @@ class CollectorJobs {
     @Bean
     @ConditionalOnProperty(name = "bolgemana.collector.collect-only", havingValue = "true")
     ApplicationRunner collectOnly(ToolUpdateCollectService collector) {
-        return args -> collector.collect();
+        return args -> requireSuccessfulCollection(collector.collect());
+    }
+
+    private static void requireSuccessfulCollection(CollectionRun result) {
+        if (result.failedCount() > 0) {
+            throw new IllegalStateException("수동 수집 실패 sourceCount=%d, failedCount=%d"
+                    .formatted(result.sourceCount(), result.failedCount()));
+        }
     }
 }
