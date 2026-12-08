@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>볼게많아 구독 안내</title>
+</head>
+<body>
+  <h1 th:text="${message}">구독 요청을 처리하지 못했어요.</h1>
+  <p th:if="${guidance}" th:text="${guidance}"></p>
+  <a th:if="${signupUrl}" th:href="${signupUrl}">다시 구독 신청하기</a>
+</body>
+</html>

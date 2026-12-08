@@ -168,9 +168,16 @@ class SubscriptionApiTest {
             jdbc.update("UPDATE subscribers SET verify_token_expires_at = ? WHERE email = ?",
                     KoreanTime.now().minusSeconds(1), EMAIL);
 
-            mvc.perform(post(VERIFY).param("token", issuedVerificationToken()))
+            String token = issuedVerificationToken();
+            mvc.perform(post(VERIFY).param("token", token))
                     .andExpect(status().isGone())
                     .andExpect(jsonPath("$.code").value("EXPIRED_VERIFICATION_TOKEN"));
+            mvc.perform(post(VERIFY).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                            .accept(MediaType.TEXT_HTML).param("token", token))
+                    .andExpect(status().isGone())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(content().string(containsString("다시 구독 신청하기")));
             assertThat(subscriberColumn("status", String.class)).isEqualTo("PENDING");
         }
 
@@ -220,6 +227,25 @@ class SubscriptionApiTest {
     class SettingsAndTools {
 
         @Test
+        @DisplayName("유효하지 않은 메일 링크는 상태 코드와 HTML 안내를 반환한다")
+        void showsHtmlForInvalidMailLinks() throws Exception {
+            mvc.perform(get(VERIFY).accept(MediaType.TEXT_HTML))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                    .andExpect(content().string(containsString("다시 구독 신청하기")));
+            mvc.perform(get("/api/subscriptions/manage-page").accept(MediaType.TEXT_HTML).param("token", "unknown"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                    .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                    .andExpect(content().string(containsString("가장 최근에 받은 볼게많아 메일")));
+            mvc.perform(post(UNSUBSCRIBE).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                            .accept(MediaType.TEXT_HTML).param("token", "unknown"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                    .andExpect(content().string(containsString("유효하지 않은 구독 관리 링크예요.")));
+        }
+
+        @Test
         @DisplayName("HTML 구독 설정 폼에서 선택을 검증하고 저장한다")
         void managesSubscriptionFromHtmlForm() throws Exception {
             requestSubscription(EMAIL, codex).andExpect(status().isAccepted());
@@ -235,6 +261,7 @@ class SubscriptionApiTest {
                     .andExpect(content().string(containsString("Claude Code")));
             mvc.perform(post(page).contentType(MediaType.APPLICATION_FORM_URLENCODED)
                             .param("token", manageToken))
+                    .andExpect(status().isBadRequest())
                     .andExpect(content().string(containsString("구독 가능한 툴을 한 개 이상 선택해 주세요.")));
             mvc.perform(post(page).contentType(MediaType.APPLICATION_FORM_URLENCODED)
                             .param("token", manageToken).param("toolIds", claude.toString()))
