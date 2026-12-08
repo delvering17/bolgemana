@@ -1,13 +1,19 @@
 package com.bolgemana.mail.digest;
 
 import com.bolgemana.domain.SubscriberRepository;
+import com.bolgemana.mail.digest.DigestDeliveries.Reservation;
 import com.bolgemana.mail.digest.DigestDeliveries.DigestEmail;
+import com.bolgemana.mail.digest.DigestDeliveryException.Stage;
 import com.bolgemana.time.KoreanTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.mail.MailParseException;
+import org.springframework.mail.MailPreparationException;
+import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -35,30 +41,71 @@ class DailyDigestService {
         int failed = 0;
         for (Long subscriberId : subscribers.findDigestRecipientIds(date)) {
             try {
-                Optional<DigestEmail> email = deliveries.reserve(subscriberId, date)
-                        .flatMap(deliveryId -> deliveries.startSending(subscriberId, deliveryId));
+                Reservation reservation = deliveries.reserve(subscriberId, date).orElse(null);
+                if (reservation == null) {
+                    skipped++;
+                    continue;
+                }
+                if (reservation.awaitingConfirmation()) {
+                    continue;
+                }
+                Optional<DigestEmail> email = deliveries.startSending(subscriberId, reservation.deliveryId());
                 if (email.isEmpty()) {
                     skipped++;
                     continue;
                 }
                 sendEmail(email.orElseThrow(), date);
                 sent++;
+            } catch (DigestDeliveryException e) {
+                failed++;
+                log.warn("[다이제스트] 발송 처리 실패 deliveryId={}, date={}, reason={}", e.deliveryId(), date, e.diagnostic());
             } catch (RuntimeException e) {
                 failed++;
-                log.warn("[다이제스트] 구독자 발송 처리 실패 subscriberId={}, date={}, reason={}",
+                log.warn("[다이제스트] 발송 선점 실패 subscriberId={}, date={}, cause={}",
                         subscriberId, date, e.getClass().getSimpleName());
             }
         }
-        return new DigestSendSummary(sent, skipped, failed);
+        List<Long> unconfirmedIds = deliveries.findUnconfirmedIds(date);
+        if (!unconfirmedIds.isEmpty()) {
+            log.warn("[다이제스트] SMTP 결과 확인 필요 date={}, count={}, deliveryIds={}", date, unconfirmedIds.size(), unconfirmedIds);
+        }
+        return new DigestSendSummary(sent, skipped, failed, unconfirmedIds);
     }
 
     private void sendEmail(DigestEmail email, LocalDate date) {
+        Long deliveryId = email.deliveryId();
+        MimeMessagePreparator message;
         try {
-            mail.send(date, email.recipient(), email.manageToken(), email.content().toolUpdates());
+            message = mail.prepare(date, email.recipient(), email.manageToken(), email.content().toolUpdates());
         } catch (RuntimeException e) {
-            deliveries.failed(email.deliveryId(), e.getClass().getSimpleName());
-            throw e;
+            throw recordFailure(deliveryId, Stage.MESSAGE_PREPARATION, e);
         }
-        deliveries.sent(email.deliveryId());
+
+        try {
+            mail.send(message);
+        } catch (MailParseException | MailPreparationException e) {
+            throw recordFailure(deliveryId, Stage.MESSAGE_PREPARATION, e);
+        } catch (RuntimeException e) {
+            throw recordFailure(deliveryId, Stage.SMTP_SEND, e);
+        }
+
+        try {
+            deliveries.sent(deliveryId);
+        } catch (RuntimeException e) {
+            throw new DigestDeliveryException(deliveryId, Stage.RESULT_WRITE, e);
+        }
+    }
+
+    private DigestDeliveryException recordFailure(Long deliveryId, Stage stage, RuntimeException cause) {
+        DigestDeliveryException failure = new DigestDeliveryException(deliveryId, stage, cause);
+        try {
+            deliveries.failed(deliveryId, failure.diagnostic());
+            return failure;
+        } catch (RuntimeException e) {
+            log.warn("[다이제스트] 발송 실패 결과 기록 불가 deliveryId={}, reason={}", deliveryId, failure.diagnostic());
+            DigestDeliveryException writeFailure = new DigestDeliveryException(deliveryId, Stage.RESULT_WRITE, e);
+            writeFailure.addSuppressed(failure);
+            return writeFailure;
+        }
     }
 }

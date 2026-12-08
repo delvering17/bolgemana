@@ -7,18 +7,15 @@ import com.bolgemana.domain.Subscriber;
 import com.bolgemana.domain.SubscriberRepository;
 import com.bolgemana.domain.SubscriberStatus;
 import com.bolgemana.time.KoreanTime;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 @Service
 class DigestDeliveries {
-
-    private static final Logger log = LoggerFactory.getLogger(DigestDeliveries.class);
 
     private final SubscriberRepository subscribers;
     private final DailyMailDeliveryRepository deliveries;
@@ -32,7 +29,7 @@ class DigestDeliveries {
     }
 
     @Transactional
-    public Optional<Long> reserve(Long subscriberId, LocalDate date) {
+    public Optional<Reservation> reserve(Long subscriberId, LocalDate date) {
         Subscriber subscriber = subscribers.findByIdForUpdate(subscriberId).orElse(null);
         if (subscriber == null || subscriber.getStatus() != SubscriberStatus.ACTIVE) {
             return Optional.empty();
@@ -40,8 +37,7 @@ class DigestDeliveries {
 
         DailyMailDelivery delivery = deliveries.findBySubscriberIdAndDigestDate(subscriberId, date).orElse(null);
         if (delivery != null && delivery.getStatus() == DeliveryStatus.PENDING) {
-            log.warn("[다이제스트] SMTP 결과가 기록되지 않은 발송 deliveryId={}, date={}", delivery.getId(), date);
-            return Optional.empty();
+            return Optional.of(new Reservation(delivery.getId(), true));
         }
         if (delivery != null && delivery.getStatus() == DeliveryStatus.SENT) {
             return Optional.empty();
@@ -56,7 +52,7 @@ class DigestDeliveries {
         } else {
             delivery.reserve(content.summaryIds());
         }
-        return Optional.of(delivery.getId());
+        return Optional.of(new Reservation(delivery.getId(), false));
     }
 
     @Transactional
@@ -89,6 +85,11 @@ class DigestDeliveries {
         deliveryForUpdate(id).failed(reason);
     }
 
+    @Transactional(readOnly = true)
+    public List<Long> findUnconfirmedIds(LocalDate date) {
+        return deliveries.findUnconfirmedIds(date);
+    }
+
     @Transactional
     public void reconcile(Long id, boolean delivered) {
         DailyMailDelivery delivery = deliveryForUpdate(id);
@@ -103,6 +104,9 @@ class DigestDeliveries {
     private DailyMailDelivery deliveryForUpdate(Long id) {
         return deliveries.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalStateException("발송 이력이 없습니다. deliveryId=" + id));
+    }
+
+    record Reservation(Long deliveryId, boolean awaitingConfirmation) {
     }
 
     record DigestEmail(Long deliveryId, String recipient, String manageToken, DigestContent content) {

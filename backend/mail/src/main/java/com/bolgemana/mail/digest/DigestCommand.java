@@ -29,8 +29,9 @@ class DigestCommand {
             String date = environment.getProperty("bolgemana.digest.date");
             DigestSendSummary sendSummary = date == null ? digest.sendToday() : digest.sendFor(LocalDate.parse(date));
             log.info("[다이제스트] 발송 결과 {}", sendSummary);
-            if (sendSummary.failedCount() > 0) {
-                throw new IllegalStateException("일부 다이제스트 발송에 실패했습니다.");
+            if (sendSummary.requiresAttention()) {
+                throw new IllegalStateException("다이제스트 발송 처리 확인 필요 failedCount=%d, unconfirmedDeliveryIds=%s"
+                        .formatted(sendSummary.failedCount(), sendSummary.unconfirmedDeliveryIds()));
             }
         };
     }

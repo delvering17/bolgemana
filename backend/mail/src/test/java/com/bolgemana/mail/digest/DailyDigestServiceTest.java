@@ -10,10 +10,14 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mail.MailSendException;
+import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessagePreparator;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -23,6 +27,7 @@ import java.util.List;
 import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -111,9 +116,9 @@ class DailyDigestServiceTest {
             }).when(smtp).send(any(MimeMessagePreparator.class));
 
             LocalDateTime beforeSend = KoreanTime.now();
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0));
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0, List.of()));
             LocalDateTime afterSend = KoreanTime.now();
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 1, 0));
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 1, 0, List.of()));
 
             var preparator = ArgumentCaptor.forClass(MimeMessagePreparator.class);
             verify(smtp).send(preparator.capture());
@@ -143,18 +148,31 @@ class DailyDigestServiceTest {
             doThrow(new MailSendException("SMTP failure")).doNothing().when(smtp)
                     .send(any(MimeMessagePreparator.class));
 
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 1));
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 1, List.of()));
             assertThat(deliveries.findBySubscriberIdAndDigestDate(first.getId(), DIGEST_DATE)).get()
                     .extracting(DailyMailDelivery::getStatus, DailyMailDelivery::getLastError)
-                    .containsExactly(DeliveryStatus.FAILED, "MailSendException");
+                    .containsExactly(DeliveryStatus.FAILED, "DIGEST_SMTP_SEND_FAILED (MailSendException)");
 
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0));
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0, List.of()));
             assertThat(deliveries.findAll())
                     .extracting(DailyMailDelivery::getSubscriberId, DailyMailDelivery::getStatus,
                             DailyMailDelivery::getRetryCount, DailyMailDelivery::getLastError)
                     .containsExactlyInAnyOrder(tuple(first.getId(), DeliveryStatus.SENT, 1, null),
                             tuple(second.getId(), DeliveryStatus.SENT, 0, null));
             verify(smtp, times(3)).send(any(MimeMessagePreparator.class));
+        }
+
+        @Test
+        @DisplayName("메일을 준비하지 못하면 SMTP 전송 실패와 다른 단계로 기록한다")
+        void recordsMailPreparationFailure() {
+            Subscriber subscriber = addSubscriber("preparation", codex);
+            saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+            doThrow(new MailPreparationException("메시지 준비 실패")).when(smtp).send(any(MimeMessagePreparator.class));
+
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 0, 1, List.of()));
+            assertThat(deliveries.findBySubscriberIdAndDigestDate(subscriber.getId(), DIGEST_DATE)).get()
+                    .extracting(DailyMailDelivery::getStatus, DailyMailDelivery::getLastError)
+                    .containsExactly(DeliveryStatus.FAILED, "DIGEST_MESSAGE_PREPARATION_FAILED (MailPreparationException)");
         }
 
         @Test
@@ -165,9 +183,17 @@ class DailyDigestServiceTest {
             DailyMailDelivery delivery = DailyMailDelivery.reserve(subscriber.getId(), DIGEST_DATE,
                     List.of(update.getId()), KST_MIDNIGHT);
             delivery.startSending(List.of(update.getId()));
-            deliveries.save(delivery);
+            Long deliveryId = deliveries.save(delivery).getId();
 
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 1, 0));
+            assertThat(digest.sendFor(DIGEST_DATE))
+                    .isEqualTo(new DigestSendSummary(0, 0, 0, List.of(deliveryId)));
+            subscriber.unsubscribe(KST_MIDNIGHT);
+            subscribers.save(subscriber);
+            MockEnvironment environment = new MockEnvironment().withProperty("bolgemana.digest.date", DIGEST_DATE.toString());
+            ApplicationRunner command = new DigestCommand().digestRunOnce(digest, digestDeliveries, environment);
+            assertThatThrownBy(() -> command.run(new DefaultApplicationArguments()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("failedCount=0", "unconfirmedDeliveryIds=[" + deliveryId + "]");
             org.mockito.Mockito.verifyNoInteractions(smtp);
         }
 
@@ -178,7 +204,7 @@ class DailyDigestServiceTest {
             saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
             digestDeliveries.reserve(subscriber.getId(), DIGEST_DATE).orElseThrow();
 
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0));
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0, List.of()));
             verify(smtp).send(any(MimeMessagePreparator.class));
         }
 
@@ -188,7 +214,7 @@ class DailyDigestServiceTest {
             Subscriber subscriber = addSubscriber("changed-selection", codex);
             saveUpdate(codex, "Codex 기능", "- Codex 변경 사항", KST_MIDNIGHT);
             UpdateSummary newSelection = saveUpdate(claude, "Claude 기능", "- Claude 변경 사항", KST_MIDNIGHT);
-            Long deliveryId = digestDeliveries.reserve(subscriber.getId(), DIGEST_DATE).orElseThrow();
+            Long deliveryId = digestDeliveries.reserve(subscriber.getId(), DIGEST_DATE).orElseThrow().deliveryId();
 
             selections.deleteAllInBatch();
             selections.save(new SubscriberTool(subscriber.getId(), claude.getId()));
@@ -206,8 +232,8 @@ class DailyDigestServiceTest {
             Subscriber delivered = addSubscriber("delivered", codex);
             Subscriber notDelivered = addSubscriber("not-delivered", codex);
             saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
-            Long accepted = digestDeliveries.reserve(delivered.getId(), DIGEST_DATE).orElseThrow();
-            Long rejected = digestDeliveries.reserve(notDelivered.getId(), DIGEST_DATE).orElseThrow();
+            Long accepted = digestDeliveries.reserve(delivered.getId(), DIGEST_DATE).orElseThrow().deliveryId();
+            Long rejected = digestDeliveries.reserve(notDelivered.getId(), DIGEST_DATE).orElseThrow().deliveryId();
             assertThat(digestDeliveries.startSending(delivered.getId(), accepted)).isPresent();
             assertThat(digestDeliveries.startSending(notDelivered.getId(), rejected)).isPresent();
             assertThat(digestDeliveries.startSending(notDelivered.getId(), rejected)).isEmpty();
@@ -215,7 +241,7 @@ class DailyDigestServiceTest {
             digestDeliveries.reconcile(accepted, true);
             digestDeliveries.reconcile(rejected, false);
 
-            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0));
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0, List.of()));
             verify(smtp).send(any(MimeMessagePreparator.class));
         }
     }

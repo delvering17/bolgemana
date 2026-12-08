@@ -3,6 +3,7 @@ package com.bolgemana.mail.digest;
 import com.bolgemana.mail.digest.DigestToolUpdates.DigestUpdate;
 import com.bolgemana.notification.HtmlMailSender;
 import com.bolgemana.notification.SubscriptionLinks;
+import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -21,13 +22,17 @@ class DigestMail {
         this.links = links;
     }
 
-    void send(LocalDate date, String email, String manageToken, List<DigestToolUpdates> updates) {
+    MimeMessagePreparator prepare(LocalDate date, String email, String manageToken, List<DigestToolUpdates> updates) {
         List<ToolSection> sections = updates.stream().map(ToolSection::from).toList();
-        mail.send(email, "볼게많아 · " + date + " 업데이트", "daily-digest", Map.of(
+        return mail.prepare(email, "볼게많아 · " + date + " 업데이트", "daily-digest", Map.of(
                 "date", date,
                 "sections", sections,
                 "manageUrl", links.manage(manageToken),
                 "unsubscribeUrl", links.unsubscribe(manageToken)));
+    }
+
+    void send(MimeMessagePreparator message) {
+        mail.send(message);
     }
 
     record ToolSection(String toolName, List<UpdateEntry> entries) {
