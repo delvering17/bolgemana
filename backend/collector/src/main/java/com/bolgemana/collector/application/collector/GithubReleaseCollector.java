@@ -9,6 +9,7 @@ import com.bolgemana.collector.support.error.CollectException.Reason;
 import com.bolgemana.domain.RawUpdateRepository;
 import com.bolgemana.domain.SourceType;
 import com.bolgemana.domain.Tool;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,6 +19,7 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -30,10 +32,13 @@ public class GithubReleaseCollector implements UpdateCollector {
 
     private final GithubReleaseClient githubReleaseClient;
     private final RawUpdateRepository rawUpdates;
+    private final LocalDate since;
 
-    public GithubReleaseCollector(GithubReleaseClient githubReleaseClient, RawUpdateRepository rawUpdates) {
+    public GithubReleaseCollector(GithubReleaseClient githubReleaseClient, RawUpdateRepository rawUpdates,
+                                  @Value("${bolgemana.collector.changelog-since:}") String since) {
         this.githubReleaseClient = githubReleaseClient;
         this.rawUpdates = rawUpdates;
+        this.since = since.isBlank() ? null : LocalDate.parse(since);
     }
 
     @Override
@@ -54,23 +59,27 @@ public class GithubReleaseCollector implements UpdateCollector {
     }
 
     private UpdateCollectResult fetchReleases(Tool tool) {
-        ResponseEntity<List<GithubReleaseResponse>> response = getPage(tool, 1, tool.getEtag());
+        ResponseEntity<List<GithubReleaseResponse>> response = getPage(tool, 1, since == null ? tool.getEtag() : null);
         if (response.getStatusCode().isSameCodeAs(HttpStatus.NOT_MODIFIED)) {
             return UpdateCollectResult.notModified();
         }
 
         boolean initialCollection = !rawUpdates.existsByToolId(tool.getId());
-        String etag = response.getHeaders().getETag();
+        String etag = since == null ? response.getHeaders().getETag() : null;
         List<CollectedUpdate> collected = new ArrayList<>();
         int page = 1;
         while (true) {
             List<CollectedUpdate> releases = officialReleases(response.getBody());
-            collected.addAll(releases);
+            releases.stream().filter(this::includes).forEach(collected::add);
             if (!hasNextPage(response.getHeaders()) || reachedCollectionBoundary(tool.getId(), releases, initialCollection)) {
                 return UpdateCollectResult.modified(etag, collected);
             }
             response = getPage(tool, ++page, null);
         }
+    }
+
+    private boolean includes(CollectedUpdate release) {
+        return since == null || (release.publishedAt() != null && !release.publishedAt().toLocalDate().isBefore(since));
     }
 
     private ResponseEntity<List<GithubReleaseResponse>> getPage(Tool tool, int page, String etag) {
