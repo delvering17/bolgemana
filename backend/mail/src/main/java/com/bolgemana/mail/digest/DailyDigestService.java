@@ -7,6 +7,7 @@ import com.bolgemana.mail.digest.DigestDeliveryException.Stage;
 import com.bolgemana.time.KoreanTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailParseException;
 import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.javamail.MimeMessagePreparator;
@@ -57,8 +58,10 @@ class DailyDigestService {
                 sendEmail(email.orElseThrow(), date);
                 sent++;
             } catch (DigestDeliveryException e) {
-                failed++;
-                log.warn("[다이제스트] 발송 처리 실패 deliveryId={}, date={}, reason={}", e.deliveryId(), date, e.diagnostic());
+                if (e.stage() != Stage.SMTP_CONFIRMATION) {
+                    failed++;
+                }
+                log.warn("[다이제스트] 발송 처리 deliveryId={}, date={}, reason={}", e.deliveryId(), date, e.diagnostic());
             } catch (RuntimeException e) {
                 failed++;
                 log.warn("[다이제스트] 발송 선점 실패 subscriberId={}, date={}, cause={}",
@@ -85,8 +88,11 @@ class DailyDigestService {
             mail.send(message);
         } catch (MailParseException | MailPreparationException e) {
             throw recordFailure(deliveryId, Stage.MESSAGE_PREPARATION, e);
+        } catch (MailAuthenticationException e) {
+            throw recordFailure(deliveryId, Stage.SMTP_AUTHENTICATION, e);
         } catch (RuntimeException e) {
-            throw recordFailure(deliveryId, Stage.SMTP_SEND, e);
+            // SMTP는 메시지를 수락한 뒤에도 연결 종료 과정에서 예외를 반환할 수 있다.
+            throw new DigestDeliveryException(deliveryId, Stage.SMTP_CONFIRMATION, e);
         }
 
         try {

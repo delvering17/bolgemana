@@ -5,20 +5,33 @@ import com.bolgemana.support.error.BaseException;
 final class DigestDeliveryException extends BaseException {
 
     enum Stage {
-        MESSAGE_PREPARATION,
-        SMTP_SEND,
-        RESULT_WRITE
+        MESSAGE_PREPARATION("DIGEST_MESSAGE_PREPARATION_FAILED"),
+        SMTP_AUTHENTICATION("DIGEST_SMTP_AUTHENTICATION_FAILED"),
+        SMTP_CONFIRMATION("DIGEST_SMTP_ACCEPTANCE_UNKNOWN"),
+        RESULT_WRITE("DIGEST_RESULT_WRITE_FAILED");
+
+        private final String code;
+
+        Stage(String code) {
+            this.code = code;
+        }
     }
 
     private final Long deliveryId;
+    private final Stage stage;
 
     DigestDeliveryException(Long deliveryId, Stage stage, RuntimeException cause) {
-        super("DIGEST_" + stage.name() + "_FAILED", "뉴스레터 발송 처리 실패", cause);
+        super(stage.code, "뉴스레터 발송 처리", cause);
         this.deliveryId = deliveryId;
+        this.stage = stage;
     }
 
     Long deliveryId() {
         return deliveryId;
+    }
+
+    Stage stage() {
+        return stage;
     }
 
     String diagnostic() {

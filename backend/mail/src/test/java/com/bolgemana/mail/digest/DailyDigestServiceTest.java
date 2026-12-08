@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -140,18 +141,18 @@ class DailyDigestServiceTest {
         }
 
         @Test
-        @DisplayName("SMTP 실패를 별도 저장하고 실패한 구독자만 다시 시도한다")
+        @DisplayName("SMTP 인증이 실패한 구독자만 다시 시도한다")
         void retriesOnlyFailedDelivery() {
             Subscriber first = addSubscriber("first", codex);
             Subscriber second = addSubscriber("second", codex);
             saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
-            doThrow(new MailSendException("SMTP failure")).doNothing().when(smtp)
+            doThrow(new MailAuthenticationException("SMTP authentication failed")).doNothing().when(smtp)
                     .send(any(MimeMessagePreparator.class));
 
             assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 1, List.of()));
             assertThat(deliveries.findBySubscriberIdAndDigestDate(first.getId(), DIGEST_DATE)).get()
                     .extracting(DailyMailDelivery::getStatus, DailyMailDelivery::getLastError)
-                    .containsExactly(DeliveryStatus.FAILED, "DIGEST_SMTP_SEND_FAILED (MailSendException)");
+                    .containsExactly(DeliveryStatus.FAILED, "DIGEST_SMTP_AUTHENTICATION_FAILED (MailAuthenticationException)");
 
             assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0, List.of()));
             assertThat(deliveries.findAll())
@@ -160,6 +161,24 @@ class DailyDigestServiceTest {
                     .containsExactlyInAnyOrder(tuple(first.getId(), DeliveryStatus.SENT, 1, null),
                             tuple(second.getId(), DeliveryStatus.SENT, 0, null));
             verify(smtp, times(3)).send(any(MimeMessagePreparator.class));
+        }
+
+        @Test
+        @DisplayName("SMTP 수락 여부가 불명확하면 발송 이력을 유지하고 재발송하지 않는다")
+        void keepsUnconfirmedDeliveryWhenSmtpThrows() {
+            Subscriber first = addSubscriber("first", codex);
+            addSubscriber("second", codex);
+            saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+            doThrow(new MailSendException("Failed to close server connection after message sending"))
+                    .doNothing().when(smtp).send(any(MimeMessagePreparator.class));
+
+            DigestSendSummary result = digest.sendFor(DIGEST_DATE);
+            DailyMailDelivery delivery = deliveries.findBySubscriberIdAndDigestDate(first.getId(), DIGEST_DATE).orElseThrow();
+            assertThat(delivery.getStatus()).isEqualTo(DeliveryStatus.PENDING);
+            assertThat(result).isEqualTo(new DigestSendSummary(1, 0, 0, List.of(delivery.getId())));
+            assertThat(digest.sendFor(DIGEST_DATE))
+                    .isEqualTo(new DigestSendSummary(0, 1, 0, List.of(delivery.getId())));
+            verify(smtp, times(2)).send(any(MimeMessagePreparator.class));
         }
 
         @Test
