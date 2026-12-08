@@ -39,21 +39,21 @@ public class UpdateSummarizeService {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    public void retry(Long rawUpdateId) {
+    public SummaryOutcome retry(Long rawUpdateId) {
         updateSummaryWriter.resetInterruptedOrOversized(rawUpdateId);
-        summarizeBy(rawUpdateId);
+        return summarizeBy(rawUpdateId);
     }
 
-    private void summarizeBy(Long rawUpdateId) {
+    private SummaryOutcome summarizeBy(Long rawUpdateId) {
         RawUpdate rawUpdate;
         try {
             rawUpdate = updateSummaryWriter.claim(rawUpdateId).orElse(null);
         } catch (RuntimeException e) {
             log.error("[요약] 선점 실패 rawUpdateId={}", rawUpdateId, e);
-            return;
+            return SummaryOutcome.FAILED;
         }
         if (rawUpdate == null) {
-            return;
+            return SummaryOutcome.NOT_CLAIMED;
         }
 
         try {
@@ -73,12 +73,13 @@ public class UpdateSummarizeService {
             }
 
             updateSummaryWriter.save(rawUpdateId, title, content);
+            return SummaryOutcome.COMPLETED;
         } catch (RuntimeException e) {
-            recordFailure(rawUpdate, e);
+            return recordFailure(rawUpdate, e);
         }
     }
 
-    private void recordFailure(RawUpdate rawUpdate, RuntimeException failure) {
+    private SummaryOutcome recordFailure(RawUpdate rawUpdate, RuntimeException failure) {
         String reason = failure instanceof SummarizeException ? failure.getMessage() : failure.getClass().getSimpleName();
         log.warn("[요약] 처리 실패 rawUpdateId={}, toolId={}, version={}, sourceUrl={}, reason={}",
                 rawUpdate.getId(), rawUpdate.getToolId(), rawUpdate.getReleaseVersion(), rawUpdate.getSourceUrl(), reason);
@@ -86,11 +87,12 @@ public class UpdateSummarizeService {
         try {
             if (failure instanceof SummaryInputTooLongException) {
                 updateSummaryWriter.markInputTooLong(rawUpdate.getId());
-            } else {
-                updateSummaryWriter.markFailed(rawUpdate.getId());
+                return SummaryOutcome.INPUT_TOO_LONG;
             }
+            updateSummaryWriter.markFailed(rawUpdate.getId());
         } catch (RuntimeException e) {
             log.error("[요약] 실패 상태 저장 실패 rawUpdateId={}", rawUpdate.getId(), e);
         }
+        return SummaryOutcome.FAILED;
     }
 }

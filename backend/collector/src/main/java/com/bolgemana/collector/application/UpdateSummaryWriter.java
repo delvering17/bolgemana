@@ -2,7 +2,6 @@ package com.bolgemana.collector.application;
 
 import com.bolgemana.domain.RawUpdate;
 import com.bolgemana.domain.RawUpdateRepository;
-import com.bolgemana.domain.SummarizeStatus;
 import com.bolgemana.domain.UpdateSummary;
 import com.bolgemana.domain.UpdateSummaryRepository;
 import com.bolgemana.time.KoreanTime;
@@ -24,42 +23,37 @@ class UpdateSummaryWriter {
 
     @Transactional
     public Optional<RawUpdate> claim(Long rawUpdateId) {
-        Optional<RawUpdate> pending = rawUpdateRepository.findByIdForUpdate(rawUpdateId)
-                .filter(RawUpdate::canSummarize)
-                .filter(update -> !updateSummaryRepository.existsByRawUpdateId(rawUpdateId));
-        pending.ifPresent(RawUpdate::startSummarizing);
-        return pending;
+        RawUpdate rawUpdate = rawUpdateRepository.findByIdForUpdate(rawUpdateId).orElse(null);
+        if (rawUpdate == null || updateSummaryRepository.existsByRawUpdateId(rawUpdateId) || !rawUpdate.startSummarizing()) {
+            return Optional.empty();
+        }
+        return Optional.of(rawUpdate);
     }
 
     @Transactional
     public void save(Long rawUpdateId, String title, String content) {
-        RawUpdate rawUpdate = claimedUpdate(rawUpdateId);
-        updateSummaryRepository.save(UpdateSummary.create(rawUpdate, title, content, KoreanTime.now()));
+        RawUpdate rawUpdate = findByIdForUpdate(rawUpdateId);
         rawUpdate.markSummarized();
+        updateSummaryRepository.save(UpdateSummary.create(rawUpdate, title, content, KoreanTime.now()));
     }
 
     @Transactional
     public void markFailed(Long rawUpdateId) {
-        claimedUpdate(rawUpdateId).markSummarizeFailed();
+        findByIdForUpdate(rawUpdateId).markSummarizeFailed();
     }
 
     @Transactional
     public void markInputTooLong(Long rawUpdateId) {
-        claimedUpdate(rawUpdateId).markSummaryInputTooLong();
+        findByIdForUpdate(rawUpdateId).markSummaryInputTooLong();
     }
 
     @Transactional
     public void resetInterruptedOrOversized(Long rawUpdateId) {
-        RawUpdate rawUpdate = rawUpdateRepository.findByIdForUpdate(rawUpdateId)
-                .filter(update -> update.getSummarizeStatus() == SummarizeStatus.SUMMARIZING
-                        || update.getSummarizeStatus() == SummarizeStatus.INPUT_TOO_LONG)
-                .orElseThrow(() -> new IllegalStateException("요약 재실행 대상이 아닙니다. rawUpdateId=" + rawUpdateId));
-        rawUpdate.resetSummarizing();
+        findByIdForUpdate(rawUpdateId).resetSummarizing();
     }
 
-    private RawUpdate claimedUpdate(Long rawUpdateId) {
+    private RawUpdate findByIdForUpdate(Long rawUpdateId) {
         return rawUpdateRepository.findByIdForUpdate(rawUpdateId)
-                .filter(update -> update.getSummarizeStatus() == SummarizeStatus.SUMMARIZING)
-                .orElseThrow(() -> new IllegalStateException("요약 작업을 선점하지 않았습니다. rawUpdateId=" + rawUpdateId));
+                .orElseThrow(() -> new IllegalStateException("원본 업데이트가 없습니다. rawUpdateId=" + rawUpdateId));
     }
 }

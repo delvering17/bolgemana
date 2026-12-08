@@ -1,5 +1,6 @@
 package com.bolgemana.collector.config;
 
+import com.bolgemana.collector.application.SummaryOutcome;
 import com.bolgemana.collector.application.ToolUpdateCollectService;
 import com.bolgemana.collector.application.ToolUpdateFacade;
 import com.bolgemana.collector.application.UpdateSummarizeService;
@@ -35,7 +36,10 @@ class CollectorJobs {
             if (rawUpdateId == null) {
                 facade.run();
             } else {
-                summaries.retry(rawUpdateId);
+                SummaryOutcome outcome = summaries.retry(rawUpdateId);
+                if (outcome != SummaryOutcome.COMPLETED) {
+                    throw new IllegalStateException("요약 재실행 실패 rawUpdateId=%d, outcome=%s".formatted(rawUpdateId, outcome));
+                }
             }
         };
     }

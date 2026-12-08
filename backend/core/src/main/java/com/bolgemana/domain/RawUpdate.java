@@ -38,7 +38,7 @@ public class RawUpdate {
 
     private int retryCount;
 
-    public RawUpdate() {
+    protected RawUpdate() {
     }
 
     public static RawUpdate create(
@@ -73,25 +73,41 @@ public class RawUpdate {
                 || (summarizeStatus == SummarizeStatus.FAILED && retryCount < MAX_SUMMARIZE_FAILURES);
     }
 
-    public void startSummarizing() {
+    public boolean startSummarizing() {
+        if (!canSummarize()) {
+            return false;
+        }
         summarizeStatus = SummarizeStatus.SUMMARIZING;
+        return true;
     }
 
     public void markSummaryInputTooLong() {
+        requireSummarizing();
         summarizeStatus = SummarizeStatus.INPUT_TOO_LONG;
     }
 
     public void resetSummarizing() {
+        if (summarizeStatus != SummarizeStatus.SUMMARIZING && summarizeStatus != SummarizeStatus.INPUT_TOO_LONG) {
+            throw new IllegalStateException("요약 재실행 대상이 아닙니다. rawUpdateId=" + id);
+        }
         summarizeStatus = SummarizeStatus.PENDING;
     }
 
     public void markSummarized() {
+        requireSummarizing();
         summarizeStatus = SummarizeStatus.DONE;
     }
 
     public void markSummarizeFailed() {
+        requireSummarizing();
         summarizeStatus = SummarizeStatus.FAILED;
         retryCount++;
+    }
+
+    private void requireSummarizing() {
+        if (summarizeStatus != SummarizeStatus.SUMMARIZING) {
+            throw new IllegalStateException("요약 작업을 선점하지 않았습니다. rawUpdateId=" + id);
+        }
     }
 
     public Long getId() {

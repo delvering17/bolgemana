@@ -125,9 +125,26 @@ class UpdateSummarizeServiceTest {
                 assertThat(update.getRetryCount()).isZero();
             });
 
-            updateSummarizeService.retry(raw.getId());
+            assertThat(updateSummarizeService.retry(raw.getId())).isEqualTo(SummaryOutcome.COMPLETED);
 
             assertThat(updateSummaryRepository.count()).isOne();
+        }
+
+        @Test
+        @DisplayName("중단된 요약의 수동 재실행이 실패하면 상태와 처리 결과를 모두 기록한다")
+        void reportsManualRetryFailure() {
+            RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
+            assertThat(raw.startSummarizing()).isTrue();
+            rawUpdateRepository.save(raw);
+            givenSummarize(raw).willThrow(new SummarizeException("모델 호출 실패"));
+
+            assertThat(updateSummarizeService.retry(raw.getId())).isEqualTo(SummaryOutcome.FAILED);
+
+            assertThat(rawUpdateRepository.findById(raw.getId())).hasValueSatisfying(update -> {
+                assertThat(update.getSummarizeStatus()).isEqualTo(SummarizeStatus.FAILED);
+                assertThat(update.getRetryCount()).isOne();
+            });
+            assertThat(updateSummaryRepository.count()).isZero();
         }
 
         @Test
@@ -135,15 +152,19 @@ class UpdateSummarizeServiceTest {
         void summarizesEligibleUpdatesInCollectedOrder() {
             RawUpdate pending = saveRawUpdate(101L, "0.174.1", COLLECTED_AT.plusSeconds(1));
             RawUpdate retryable = saveRawUpdate(102L, "0.174.2", COLLECTED_AT);
-            retryable.markSummarizeFailed();
-            retryable.markSummarizeFailed();
+            for (int attempt = 0; attempt < 2; attempt++) {
+                retryable.startSummarizing();
+                retryable.markSummarizeFailed();
+            }
             rawUpdateRepository.save(retryable);
             RawUpdate exhausted = saveRawUpdate(103L, "0.174.3", COLLECTED_AT);
             for (int i = 0; i < 3; i++) {
+                exhausted.startSummarizing();
                 exhausted.markSummarizeFailed();
             }
             rawUpdateRepository.save(exhausted);
             RawUpdate done = saveRawUpdate(104L, "0.174.4", COLLECTED_AT);
+            done.startSummarizing();
             done.markSummarized();
             rawUpdateRepository.save(done);
 
