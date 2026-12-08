@@ -14,6 +14,9 @@ import java.time.LocalDateTime;
 @Table(name = "update_summaries")
 public class UpdateSummary {
 
+    public static final int TITLE_MAX_LENGTH = 500;
+    public static final int CONTENT_MAX_BYTES = 65_535;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -27,7 +30,7 @@ public class UpdateSummary {
     @Column(nullable = false)
     private LocalDate digestDate;
 
-    @Column(nullable = false, length = 500)
+    @Column(nullable = false, length = TITLE_MAX_LENGTH)
     private String title;
 
     @Column(nullable = false, columnDefinition = "TEXT")

@@ -6,6 +6,7 @@ public enum SummarizeStatus {
     SUMMARIZING,
     DONE,
     FAILED,
+    SAVE_FAILED,
     INPUT_TOO_LONG
 
 }

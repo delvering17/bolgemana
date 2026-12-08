@@ -7,11 +7,16 @@ import com.bolgemana.collector.support.error.SummarizeException.Reason;
 import com.bolgemana.collector.support.error.SummaryInputTooLongException;
 import com.bolgemana.domain.RawUpdate;
 import com.bolgemana.domain.RawUpdateRepository;
+import com.bolgemana.domain.UpdateSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
 
 @Service
 public class UpdateSummarizeService {
@@ -41,7 +46,7 @@ public class UpdateSummarizeService {
 
     @Transactional(propagation = Propagation.NEVER)
     public SummaryOutcome retry(Long rawUpdateId) {
-        updateSummaryWriter.resetInterruptedOrOversized(rawUpdateId);
+        updateSummaryWriter.resetForManualRetry(rawUpdateId);
         return summarizeBy(rawUpdateId);
     }
 
@@ -65,10 +70,20 @@ public class UpdateSummarizeService {
         }
 
         try {
-            updateSummaryWriter.save(rawUpdateId, result.title(), result.content());
+            saveSummary(rawUpdateId, result);
             return SummaryOutcome.COMPLETED;
         } catch (RuntimeException e) {
-            return recordFailure(rawUpdate, new SummarizeException(Reason.SUMMARY_SAVE_FAILED, "요약을 DB에 저장하지 못했습니다.", e));
+            recordSaveFailure(rawUpdate, e);
+            return SummaryOutcome.SAVE_FAILED;
+        }
+    }
+
+    private void saveSummary(Long rawUpdateId, SummarizeResult result) {
+        try {
+            updateSummaryWriter.save(rawUpdateId, result.title(), result.content());
+        } catch (TransientDataAccessException | CannotCreateTransactionException firstFailure) {
+            log.warn("[요약] 동일 응답 저장 재시도 rawUpdateId={}, cause={}", rawUpdateId, firstFailure.getClass().getSimpleName());
+            updateSummaryWriter.save(rawUpdateId, result.title(), result.content());
         }
     }
 
@@ -94,15 +109,26 @@ public class UpdateSummarizeService {
         if (!content.isEmpty() && (title.contains("\n") || title.contains("\r"))) {
             throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 제목은 한 줄이어야 합니다.");
         }
+        if (title.codePointCount(0, title.length()) > UpdateSummary.TITLE_MAX_LENGTH) {
+            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 제목이 저장 가능한 글자 수를 초과했습니다.");
+        }
+        if (content.getBytes(StandardCharsets.UTF_8).length > UpdateSummary.CONTENT_MAX_BYTES) {
+            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 본문이 저장 가능한 바이트 수를 초과했습니다.");
+        }
         return new SummarizeResult(title, content);
     }
 
-    private SummaryOutcome recordFailure(RawUpdate rawUpdate, SummarizeException failure) {
-        Throwable cause = failure.getCause();
-        log.warn("[요약] 처리 실패 rawUpdateId={}, toolId={}, version={}, sourceUrl={}, code={}, reason={}, cause={}",
-                rawUpdate.getId(), rawUpdate.getToolId(), rawUpdate.getReleaseVersion(), rawUpdate.getSourceUrl(),
-                failure.getErrorCode(), failure.getMessage(), cause == null ? null : cause.getClass().getSimpleName());
+    private void recordSaveFailure(RawUpdate rawUpdate, RuntimeException cause) {
+        logFailure(rawUpdate, new SummarizeException(Reason.SUMMARY_SAVE_FAILED, "요약을 DB에 저장하지 못했습니다.", cause));
+        try {
+            updateSummaryWriter.markSaveFailed(rawUpdate.getId());
+        } catch (RuntimeException e) {
+            log.error("[요약] 저장 실패 상태 기록 불가 rawUpdateId={}, code=SUMMARY_FAILURE_STATE_SAVE_FAILED", rawUpdate.getId(), e);
+        }
+    }
 
+    private SummaryOutcome recordFailure(RawUpdate rawUpdate, SummarizeException failure) {
+        logFailure(rawUpdate, failure);
         try {
             if (failure instanceof SummaryInputTooLongException) {
                 updateSummaryWriter.markInputTooLong(rawUpdate.getId());
@@ -113,5 +139,12 @@ public class UpdateSummarizeService {
             log.error("[요약] 실패 상태 저장 실패 rawUpdateId={}, code=SUMMARY_FAILURE_STATE_SAVE_FAILED", rawUpdate.getId(), e);
         }
         return SummaryOutcome.FAILED;
+    }
+
+    private static void logFailure(RawUpdate rawUpdate, SummarizeException failure) {
+        Throwable cause = failure.getCause();
+        log.warn("[요약] 처리 실패 rawUpdateId={}, toolId={}, version={}, sourceUrl={}, code={}, reason={}, cause={}",
+                rawUpdate.getId(), rawUpdate.getToolId(), rawUpdate.getReleaseVersion(), rawUpdate.getSourceUrl(),
+                failure.getErrorCode(), failure.getMessage(), cause == null ? null : cause.getClass().getSimpleName());
     }
 }

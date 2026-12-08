@@ -26,7 +26,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -43,7 +46,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
@@ -67,6 +72,9 @@ class UpdateSummarizeServiceTest {
 
     @MockitoBean(enforceOverride = true)
     private UpdateSummarizer updateSummarizer;
+
+    @MockitoSpyBean
+    private UpdateSummaryWriter updateSummaryWriter;
 
     @Autowired
     private TransactionTemplate transactionTemplate;
@@ -163,7 +171,7 @@ class UpdateSummarizeServiceTest {
             assertThatThrownBy(() -> updateSummarizeService.retry(raw.getId()))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("rawUpdateId=" + raw.getId(), "currentStatus=DONE",
-                            "allowedStatuses=[SUMMARIZING, INPUT_TOO_LONG]");
+                            "allowedStatuses=[SUMMARIZING, INPUT_TOO_LONG, SAVE_FAILED]");
             verifyNoInteractions(updateSummarizer);
         }
 
@@ -256,7 +264,7 @@ class UpdateSummarizeServiceTest {
 
         @Test
         @DisplayName("요약 저장이 실패하면 원본을 FAILED로 남기고 다음 건의 저장을 완료한다")
-        void isolatesDatabaseWriteFailure(CapturedOutput output) {
+        void rejectsOutputLargerThanTheDatabaseColumn(CapturedOutput output) {
             RawUpdate oversized = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
             RawUpdate valid = saveRawUpdate(102L, "0.174.2", COLLECTED_AT);
             givenSummarize(oversized).willReturn(new SummarizeResult("긴 본문", "- 변경 사항\n".repeat(10_000)));
@@ -264,7 +272,7 @@ class UpdateSummarizeServiceTest {
 
             updateSummarizeService.summarize();
 
-            assertThat(output.getOut()).contains("code=SUMMARY_SAVE_FAILED");
+            assertThat(output.getOut()).contains("code=SUMMARY_RESPONSE_INVALID", "저장 가능한 바이트 수를 초과");
             assertThat(updateSummaryRepository.findAll())
                     .extracting(UpdateSummary::getRawUpdateId)
                     .containsExactly(valid.getId());
@@ -274,6 +282,43 @@ class UpdateSummarizeServiceTest {
                             tuple(oversized.getId(), SummarizeStatus.FAILED, 1),
                             tuple(valid.getId(), SummarizeStatus.DONE, 0)
                     );
+        }
+
+        @Test
+        @DisplayName("일시적인 저장 실패가 발생하면 같은 모델 응답을 다시 저장한다")
+        void retriesTheSaveWithTheSameModelResponse() {
+            RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
+            String title = "정상 요약";
+            String content = "- 오류를 수정했다.";
+            givenSummarize(raw).willReturn(new SummarizeResult(title, content));
+            doThrow(new TransientDataAccessResourceException("일시적인 DB 오류"))
+                    .doCallRealMethod().when(updateSummaryWriter).save(raw.getId(), title, content);
+
+            updateSummarizeService.summarize();
+
+            assertThat(updateSummaryRepository.findAll()).extracting(UpdateSummary::getTitle).containsExactly(title);
+            assertThat(rawUpdateRepository.findById(raw.getId())).hasValueSatisfying(update ->
+                    assertThat(update.getSummarizeStatus()).isEqualTo(SummarizeStatus.DONE));
+            verify(updateSummarizer).summarize(raw.getRawTitle(), raw.getReleaseVersion(), raw.getRawBody());
+        }
+
+        @Test
+        @DisplayName("요약 저장 실패를 별도 상태로 기록하고 다음 배치에서 모델을 다시 호출하지 않는다")
+        void skipsAutomaticModelCallsAfterSaveFailure() {
+            RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
+            String title = "정상 요약";
+            String content = "- 오류를 수정했다.";
+            givenSummarize(raw).willReturn(new SummarizeResult(title, content));
+            doThrow(new DataAccessResourceFailureException("DB 저장 실패"))
+                    .when(updateSummaryWriter).save(raw.getId(), title, content);
+
+            updateSummarizeService.summarize();
+            updateSummarizeService.summarize();
+
+            assertThat(updateSummaryRepository.count()).isZero();
+            assertThat(rawUpdateRepository.findById(raw.getId())).hasValueSatisfying(update ->
+                    assertThat(update.getSummarizeStatus()).isEqualTo(SummarizeStatus.SAVE_FAILED));
+            verify(updateSummarizer).summarize(raw.getRawTitle(), raw.getReleaseVersion(), raw.getRawBody());
         }
 
         @Test

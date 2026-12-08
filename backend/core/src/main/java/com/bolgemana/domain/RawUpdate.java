@@ -87,9 +87,12 @@ public class RawUpdate {
     }
 
     public void resetSummarizing() {
-        if (summarizeStatus != SummarizeStatus.SUMMARIZING && summarizeStatus != SummarizeStatus.INPUT_TOO_LONG) {
-            throw new IllegalStateException("요약 재실행 대상이 아닙니다. rawUpdateId=%s, currentStatus=%s, allowedStatuses=[%s, %s]"
-                    .formatted(id, summarizeStatus, SummarizeStatus.SUMMARIZING, SummarizeStatus.INPUT_TOO_LONG));
+        if (summarizeStatus != SummarizeStatus.SUMMARIZING
+                && summarizeStatus != SummarizeStatus.INPUT_TOO_LONG
+                && summarizeStatus != SummarizeStatus.SAVE_FAILED) {
+            throw new IllegalStateException("요약 재실행 대상이 아닙니다. rawUpdateId=%s, currentStatus=%s, allowedStatuses=[%s, %s, %s]"
+                    .formatted(id, summarizeStatus, SummarizeStatus.SUMMARIZING,
+                            SummarizeStatus.INPUT_TOO_LONG, SummarizeStatus.SAVE_FAILED));
         }
         summarizeStatus = SummarizeStatus.PENDING;
     }
@@ -103,6 +106,11 @@ public class RawUpdate {
         requireSummarizing();
         summarizeStatus = SummarizeStatus.FAILED;
         retryCount++;
+    }
+
+    public void markSummarySaveFailed() {
+        requireSummarizing();
+        summarizeStatus = SummarizeStatus.SAVE_FAILED;
     }
 
     private void requireSummarizing() {
@@ -134,10 +142,6 @@ public class RawUpdate {
 
     public String getReleaseVersion() {
         return releaseVersion;
-    }
-
-    public String getContentHash() {
-        return contentHash;
     }
 
     public String getExternalId() {

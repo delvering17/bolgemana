@@ -2,6 +2,7 @@ package com.bolgemana.collector.application;
 
 import com.bolgemana.domain.RawUpdate;
 import com.bolgemana.domain.RawUpdateRepository;
+import com.bolgemana.domain.SummarizeStatus;
 import com.bolgemana.domain.UpdateSummary;
 import com.bolgemana.domain.UpdateSummaryRepository;
 import com.bolgemana.time.KoreanTime;
@@ -33,6 +34,10 @@ class UpdateSummaryWriter {
     @Transactional
     public void save(Long rawUpdateId, String title, String content) {
         RawUpdate rawUpdate = findByIdForUpdate(rawUpdateId);
+        if (rawUpdate.getSummarizeStatus() == SummarizeStatus.DONE
+                && updateSummaryRepository.existsByRawUpdateId(rawUpdateId)) {
+            return;
+        }
         rawUpdate.markSummarized();
         updateSummaryRepository.save(UpdateSummary.create(rawUpdate, title, content, KoreanTime.now()));
     }
@@ -43,12 +48,17 @@ class UpdateSummaryWriter {
     }
 
     @Transactional
+    public void markSaveFailed(Long rawUpdateId) {
+        findByIdForUpdate(rawUpdateId).markSummarySaveFailed();
+    }
+
+    @Transactional
     public void markInputTooLong(Long rawUpdateId) {
         findByIdForUpdate(rawUpdateId).markSummaryInputTooLong();
     }
 
     @Transactional
-    public void resetInterruptedOrOversized(Long rawUpdateId) {
+    public void resetForManualRetry(Long rawUpdateId) {
         findByIdForUpdate(rawUpdateId).resetSummarizing();
     }
 
