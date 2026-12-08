@@ -8,6 +8,6 @@ record DigestToolUpdates(String toolName, List<DigestUpdate> updates) {
         updates = List.copyOf(updates);
     }
 
-    record DigestUpdate(String title, String content, String sourceUrl) {
+    record DigestUpdate(Long summaryId, String title, String content, String sourceUrl) {
     }
 }

@@ -1,7 +1,7 @@
 package com.bolgemana.mail.digest;
 
 import com.bolgemana.domain.SubscriberRepository;
-import com.bolgemana.mail.digest.DigestDeliveries.ReservedEmail;
+import com.bolgemana.mail.digest.DigestDeliveries.DigestEmail;
 import com.bolgemana.time.KoreanTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,12 +35,13 @@ class DailyDigestService {
         int failed = 0;
         for (Long subscriberId : subscribers.findDigestRecipientIds(date)) {
             try {
-                Optional<ReservedEmail> reservedEmail = deliveries.reserve(subscriberId, date);
-                if (reservedEmail.isEmpty() || !deliveries.startSending(reservedEmail.orElseThrow())) {
+                Optional<DigestEmail> email = deliveries.reserve(subscriberId, date)
+                        .flatMap(deliveryId -> deliveries.startSending(subscriberId, deliveryId));
+                if (email.isEmpty()) {
                     skipped++;
                     continue;
                 }
-                sendEmail(reservedEmail.orElseThrow(), date);
+                sendEmail(email.orElseThrow(), date);
                 sent++;
             } catch (RuntimeException e) {
                 failed++;
@@ -51,9 +52,9 @@ class DailyDigestService {
         return new DigestSendSummary(sent, skipped, failed);
     }
 
-    private void sendEmail(ReservedEmail email, LocalDate date) {
+    private void sendEmail(DigestEmail email, LocalDate date) {
         try {
-            mail.send(date, email.recipient(), email.manageToken(), email.updates());
+            mail.send(date, email.recipient(), email.manageToken(), email.content().toolUpdates());
         } catch (RuntimeException e) {
             deliveries.failed(email.deliveryId(), e.getClass().getSimpleName());
             throw e;

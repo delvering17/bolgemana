@@ -41,34 +41,47 @@ public class DailyMailDelivery {
         delivery.subscriberId = subscriberId;
         delivery.digestDate = digestDate;
         delivery.deliveryType = DeliveryType.DIGEST;
-        delivery.reserve(summaryIds);
+        delivery.status = DeliveryStatus.RESERVED;
+        delivery.summaryIds = List.copyOf(summaryIds);
         delivery.createdAt = now;
         return delivery;
     }
 
     public void reserve(List<Long> summaryIds) {
+        if (status != DeliveryStatus.RESERVED && status != DeliveryStatus.FAILED) {
+            throw new IllegalStateException("다시 예약할 수 없는 발송입니다. deliveryId=" + id);
+        }
         status = DeliveryStatus.RESERVED;
         this.summaryIds = List.copyOf(summaryIds);
     }
 
-    public boolean startSending(List<Long> reservedSummaryIds) {
-        if (status != DeliveryStatus.RESERVED || !summaryIds.equals(reservedSummaryIds)) {
+    public boolean startSending(List<Long> currentSummaryIds) {
+        if (status != DeliveryStatus.RESERVED) {
             return false;
         }
+        summaryIds = List.copyOf(currentSummaryIds);
         status = DeliveryStatus.PENDING;
         return true;
     }
 
     public void sent(LocalDateTime now) {
+        requirePending();
         status = DeliveryStatus.SENT;
         sentAt = now;
         lastError = null;
     }
 
     public void failed(String reason) {
+        requirePending();
         status = DeliveryStatus.FAILED;
         retryCount++;
         lastError = reason;
+    }
+
+    private void requirePending() {
+        if (status != DeliveryStatus.PENDING) {
+            throw new IllegalStateException("SMTP 결과를 기록할 수 없는 발송입니다. deliveryId=" + id);
+        }
     }
 
     public Long getId() {

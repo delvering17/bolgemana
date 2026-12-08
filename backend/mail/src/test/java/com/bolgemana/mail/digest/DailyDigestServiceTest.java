@@ -183,19 +183,37 @@ class DailyDigestServiceTest {
         }
 
         @Test
+        @DisplayName("예약 후 바뀐 도구 선택으로 발송 본문과 요약 ID를 확정한다")
+        void refreshesSelectionBeforeSending() {
+            Subscriber subscriber = addSubscriber("changed-selection", codex);
+            saveUpdate(codex, "Codex 기능", "- Codex 변경 사항", KST_MIDNIGHT);
+            UpdateSummary newSelection = saveUpdate(claude, "Claude 기능", "- Claude 변경 사항", KST_MIDNIGHT);
+            Long deliveryId = digestDeliveries.reserve(subscriber.getId(), DIGEST_DATE).orElseThrow();
+
+            selections.deleteAllInBatch();
+            selections.save(new SubscriberTool(subscriber.getId(), claude.getId()));
+
+            DigestDeliveries.DigestEmail email = digestDeliveries.startSending(subscriber.getId(), deliveryId).orElseThrow();
+            assertThat(email.content().toolUpdates()).extracting(DigestToolUpdates::toolName).containsExactly("Claude");
+            assertThat(email.content().summaryIds()).containsExactly(newSelection.getId());
+            assertThat(deliveries.findById(deliveryId)).hasValueSatisfying(delivery ->
+                    assertThat(delivery.getSummaryIds()).containsExactly(newSelection.getId()));
+        }
+
+        @Test
         @DisplayName("SMTP 수락 여부를 확인한 건은 미수락으로 판정된 경우에만 다시 발송한다")
         void retriesOnlyAfterConfirmedNonDelivery() {
             Subscriber delivered = addSubscriber("delivered", codex);
             Subscriber notDelivered = addSubscriber("not-delivered", codex);
             saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
-            DigestDeliveries.ReservedEmail accepted = digestDeliveries.reserve(delivered.getId(), DIGEST_DATE).orElseThrow();
-            DigestDeliveries.ReservedEmail rejected = digestDeliveries.reserve(notDelivered.getId(), DIGEST_DATE).orElseThrow();
-            assertThat(digestDeliveries.startSending(accepted)).isTrue();
-            assertThat(digestDeliveries.startSending(rejected)).isTrue();
-            assertThat(digestDeliveries.startSending(rejected)).isFalse();
+            Long accepted = digestDeliveries.reserve(delivered.getId(), DIGEST_DATE).orElseThrow();
+            Long rejected = digestDeliveries.reserve(notDelivered.getId(), DIGEST_DATE).orElseThrow();
+            assertThat(digestDeliveries.startSending(delivered.getId(), accepted)).isPresent();
+            assertThat(digestDeliveries.startSending(notDelivered.getId(), rejected)).isPresent();
+            assertThat(digestDeliveries.startSending(notDelivered.getId(), rejected)).isEmpty();
 
-            digestDeliveries.reconcile(accepted.deliveryId(), true);
-            digestDeliveries.reconcile(rejected.deliveryId(), false);
+            digestDeliveries.reconcile(accepted, true);
+            digestDeliveries.reconcile(rejected, false);
 
             assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0));
             verify(smtp).send(any(MimeMessagePreparator.class));
