@@ -4,7 +4,9 @@ import com.bolgemana.collector.application.SummaryOutcome;
 import com.bolgemana.collector.application.ToolUpdateCollectService;
 import com.bolgemana.collector.application.ToolUpdateCollectService.CollectionRun;
 import com.bolgemana.collector.application.ToolUpdateFacade;
+import com.bolgemana.collector.application.ToolUpdateFacade.UpdateRun;
 import com.bolgemana.collector.application.UpdateSummarizeService;
+import com.bolgemana.collector.application.UpdateSummarizeService.SummaryRun;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -50,12 +52,24 @@ class CollectorJobsTest {
         @Test
         @DisplayName("전체 파이프라인 실행에서 수집이 실패하면 명령에 실패 건수를 반환한다")
         void failsRunOnceWhenSourceFails() {
-            given(facade.run()).willReturn(new CollectionRun(3, 1));
+            given(facade.run()).willReturn(new UpdateRun(new CollectionRun(3, 1), new SummaryRun(0, 0, 0)));
             ApplicationRunner runner = new CollectorJobs(facade).collectorRunOnce(summaries, new MockEnvironment());
 
             assertThatThrownBy(() -> runner.run(new DefaultApplicationArguments()))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("sourceCount=3", "failedCount=1");
+        }
+
+        @Test
+        @DisplayName("수집에 성공해도 요약이 실패하면 수동 실행 실패를 전달한다")
+        void failsRunOnceWhenSummaryFails() {
+            given(facade.run()).willReturn(new UpdateRun(new CollectionRun(1, 0), new SummaryRun(0, 0, 1)));
+            ApplicationRunner runner = new CollectorJobs(facade).collectorRunOnce(summaries, new MockEnvironment());
+
+            assertThatThrownBy(() -> runner.run(new DefaultApplicationArguments()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("CollectionRun[sourceCount=1, failedCount=0]",
+                            "SummaryRun[completedCount=0, skippedCount=0, failedCount=1]");
         }
 
         @Test

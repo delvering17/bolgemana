@@ -1,6 +1,7 @@
 package com.bolgemana.collector.application;
 
 import com.bolgemana.collector.application.ToolUpdateCollectService.CollectionRun;
+import com.bolgemana.collector.application.UpdateSummarizeService.SummaryRun;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -14,10 +15,12 @@ public class ToolUpdateFacade {
         this.updateSummarizeService = updateSummarizeService;
     }
 
-    public synchronized CollectionRun run() {
+    public synchronized UpdateRun run() {
         CollectionRun collection = toolUpdateCollectService.collect();
-        updateSummarizeService.summarize();
-        return collection;
+        SummaryRun summaries = updateSummarizeService.summarize();
+        return new UpdateRun(collection, summaries);
     }
 
+    public record UpdateRun(CollectionRun collection, SummaryRun summaries) {
+    }
 }

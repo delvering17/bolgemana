@@ -4,6 +4,7 @@ import com.bolgemana.collector.application.SummaryOutcome;
 import com.bolgemana.collector.application.ToolUpdateCollectService;
 import com.bolgemana.collector.application.ToolUpdateCollectService.CollectionRun;
 import com.bolgemana.collector.application.ToolUpdateFacade;
+import com.bolgemana.collector.application.ToolUpdateFacade.UpdateRun;
 import com.bolgemana.collector.application.UpdateSummarizeService;
 import com.bolgemana.time.KoreanTime;
 import org.springframework.boot.ApplicationRunner;
@@ -35,7 +36,7 @@ class CollectorJobs {
         return args -> {
             Long rawUpdateId = environment.getProperty("bolgemana.collector.retry-raw-update-id", Long.class);
             if (rawUpdateId == null) {
-                requireSuccessfulCollection(facade.run());
+                requireSuccessfulRun(facade.run());
             } else {
                 SummaryOutcome outcome = summaries.retry(rawUpdateId);
                 if (outcome != SummaryOutcome.COMPLETED) {
@@ -55,6 +56,13 @@ class CollectorJobs {
         if (result.failedCount() > 0) {
             throw new IllegalStateException("수동 수집 실패 sourceCount=%d, failedCount=%d"
                     .formatted(result.sourceCount(), result.failedCount()));
+        }
+    }
+
+    private static void requireSuccessfulRun(UpdateRun result) {
+        if (result.collection().failedCount() > 0 || result.summaries().failedCount() > 0) {
+            throw new IllegalStateException("수동 수집·요약 실패 collection=%s, summaries=%s"
+                    .formatted(result.collection(), result.summaries()));
         }
     }
 }

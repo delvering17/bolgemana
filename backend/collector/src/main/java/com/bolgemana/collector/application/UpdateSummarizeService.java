@@ -38,10 +38,20 @@ public class UpdateSummarizeService {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    public void summarize() {
+    public SummaryRun summarize() {
+        int completed = 0;
+        int skipped = 0;
+        int failed = 0;
         for (Long rawUpdateId : rawUpdateRepository.findIdsToSummarize(RawUpdate.MAX_SUMMARIZE_FAILURES)) {
-            summarizeBy(rawUpdateId);
+            switch (summarizeBy(rawUpdateId)) {
+                case COMPLETED -> completed++;
+                case NOT_CLAIMED -> skipped++;
+                case FAILED, SAVE_FAILED, INPUT_TOO_LONG -> failed++;
+            }
         }
+        SummaryRun run = new SummaryRun(completed, skipped, failed);
+        log.info("[요약] 실행 결과 {}", run);
+        return run;
     }
 
     @Transactional(propagation = Propagation.NEVER)
@@ -146,5 +156,8 @@ public class UpdateSummarizeService {
         log.warn("[요약] 처리 실패 rawUpdateId={}, toolId={}, version={}, sourceUrl={}, code={}, reason={}, cause={}",
                 rawUpdate.getId(), rawUpdate.getToolId(), rawUpdate.getReleaseVersion(), rawUpdate.getSourceUrl(),
                 failure.getErrorCode(), failure.getMessage(), cause == null ? null : cause.getClass().getSimpleName());
+    }
+
+    public record SummaryRun(int completedCount, int skippedCount, int failedCount) {
     }
 }
