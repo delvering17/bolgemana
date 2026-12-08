@@ -5,6 +5,7 @@ import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
 import com.bolgemana.collector.application.collector.dto.UpdateCollectResult;
 import com.bolgemana.collector.infrastructure.ChangelogClient;
 import com.bolgemana.collector.support.error.CollectException;
+import com.bolgemana.collector.support.error.CollectException.Reason;
 import com.bolgemana.domain.SourceType;
 import com.bolgemana.domain.Tool;
 import org.springframework.beans.factory.annotation.Value;
@@ -54,9 +55,9 @@ class HtmlChangelogCollector implements UpdateCollector {
             String newEtag = since == null ? response.getHeaders().getETag() : null;
             return parse(tool, uri, payload, response.getHeaders().getContentType(), response.getStatusCode(), newEtag);
         } catch (RestClientResponseException e) {
-            throw new CollectException("공식 변경 이력 요청에 실패했습니다.", e.getStatusCode(), null, e);
+            throw new CollectException(Reason.COLLECT_HTTP_FAILED, "공식 변경 이력 요청에 실패했습니다.", e.getStatusCode(), null, e);
         } catch (RestClientException e) {
-            throw new CollectException("공식 변경 이력에 연결하지 못했습니다.", null, null, e);
+            throw new CollectException(Reason.COLLECT_CONNECTION_FAILED, "공식 변경 이력에 연결하지 못했습니다.", null, null, e);
         }
     }
 
@@ -85,6 +86,6 @@ class HtmlChangelogCollector implements UpdateCollector {
     }
 
     private static CollectException emptyChangelog(HttpStatusCode status) {
-        return new CollectException("공식 변경 이력에서 항목을 찾지 못했습니다.", status, null, null);
+        return new CollectException(Reason.COLLECT_CHANGELOG_EMPTY, "공식 변경 이력에서 항목을 찾지 못했습니다.", status, null, null);
     }
 }

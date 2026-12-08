@@ -2,10 +2,13 @@ package com.bolgemana.collector.application;
 
 import com.bolgemana.collector.application.collector.UpdateCollector;
 import com.bolgemana.collector.application.collector.dto.UpdateCollectResult;
+import com.bolgemana.collector.support.error.NotSupportToolException;
+import com.bolgemana.collector.support.error.base.ExternalApiException;
 import com.bolgemana.domain.Tool;
 import com.bolgemana.domain.ToolRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,12 +36,17 @@ public class ToolUpdateCollectService {
 
         for (Tool tool : toolList) {
             try {
-                updateCollectorList.stream()
-                        .filter(collector -> collector.support(tool))
+                UpdateCollector collector = updateCollectorList.stream()
+                        .filter(candidate -> candidate.support(tool))
                         .findFirst()
-                        .ifPresent(collector -> collectBy(tool, collector));
+                        .orElseThrow(NotSupportToolException::new);
+                collectBy(tool, collector);
+            } catch (ExternalApiException e) {
+                logFailure(tool, e.getErrorCode(), e.getErrorHttpStatus(), e.getMessage(), e.getCause());
+            } catch (NotSupportToolException e) {
+                logFailure(tool, e.getErrorCode(), null, e.getMessage(), null);
             } catch (RuntimeException e) {
-                log.warn("[수집] 툴별 수집 실패 slug={}, reason={}", tool.getSlug(), e.getMessage());
+                logFailure(tool, "COLLECT_SOURCE_PROCESSING_FAILED", null, "수집 원본 처리 중 오류가 발생했습니다.", e);
             }
         }
     }
@@ -46,7 +54,17 @@ public class ToolUpdateCollectService {
     private void collectBy(Tool tool, UpdateCollector collector) {
         UpdateCollectResult collected = collector.execute(tool);
         if (collected.sourceModified()) {
-            writer.save(tool.getId(), tool.getEtag(), collected);
+            try {
+                writer.save(tool.getId(), tool.getEtag(), collected);
+            } catch (RuntimeException e) {
+                logFailure(tool, "COLLECT_SAVE_FAILED", null, "수집 결과를 저장하지 못했습니다.", e);
+            }
         }
+    }
+
+    private void logFailure(Tool tool, String code, HttpStatusCode status, String reason, Throwable cause) {
+        log.warn("[수집] 실패 slug={}, sourceType={}, code={}, httpStatus={}, reason={}, cause={}",
+                tool.getSlug(), tool.getSourceType(), code, status == null ? null : status.value(), reason,
+                cause == null ? null : cause.getClass().getSimpleName());
     }
 }

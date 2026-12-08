@@ -89,7 +89,8 @@ class ReleaseNoteSummarizerTest {
             modelResponds("{\"title\":\"", FinishReasonCategory.TRUNCATED);
 
             assertThatThrownBy(() -> summarizer.summarize("Release", null, "본문"))
-                    .isInstanceOf(SummarizeException.class)
+                    .isInstanceOfSatisfying(SummarizeException.class, error ->
+                            assertThat(error.getErrorCode()).isEqualTo("SUMMARY_OUTPUT_TRUNCATED"))
                     .hasMessageContaining("출력 토큰 한도");
             verify(chatModel).call(any(Prompt.class));
         }
@@ -100,7 +101,8 @@ class ReleaseNoteSummarizerTest {
             modelResponds("{\"title\":\"", FinishReasonCategory.COMPLETED);
 
             assertThatThrownBy(() -> summarizer.summarize("Release", null, "본문"))
-                    .isInstanceOf(SummarizeException.class)
+                    .isInstanceOfSatisfying(SummarizeException.class, error ->
+                            assertThat(error.getErrorCode()).isEqualTo("SUMMARY_RESPONSE_INVALID"))
                     .hasMessageContaining("JSON")
                     .hasCauseInstanceOf(tools.jackson.core.JacksonException.class);
         }

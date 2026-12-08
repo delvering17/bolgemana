@@ -2,6 +2,7 @@ package com.bolgemana.collector.application.summarizer;
 
 import com.bolgemana.collector.application.summarizer.dto.SummarizeResult;
 import com.bolgemana.collector.support.error.SummarizeException;
+import com.bolgemana.collector.support.error.SummarizeException.Reason;
 import com.bolgemana.collector.support.error.SummaryInputTooLongException;
 import com.knuddels.jtokkit.Encodings;
 import com.knuddels.jtokkit.api.Encoding;
@@ -71,34 +72,36 @@ public class ReleaseNoteSummarizer implements UpdateSummarizer {
                     .call()
                     .chatResponse();
         } catch (OpenAIServiceException e) {
-            String reason = e.code().orElse("HTTP " + e.statusCode());
-            if ("context_length_exceeded".equals(reason)) {
-                throw new SummaryInputTooLongException("OpenAI 컨텍스트 한도를 초과했습니다.", e);
+            String code = e.code().orElse("unknown");
+            String details = "(HTTP %s, code=%s)".formatted(e.statusCode(), code);
+            if ("context_length_exceeded".equals(code)) {
+                throw new SummaryInputTooLongException("OpenAI 컨텍스트 한도를 초과했습니다. " + details, e);
             }
-            throw new SummarizeException("OpenAI 요약 요청 실패 (" + reason + ")", e);
+            throw new SummarizeException(Reason.SUMMARY_REQUEST_FAILED, "OpenAI 요약 요청 실패 " + details, e);
         }
 
         Generation generation = response == null ? null : response.getResult();
         if (generation == null) {
-            throw new SummarizeException("OpenAI 요약 응답이 없습니다.");
+            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "OpenAI 요약 응답이 없습니다.");
         }
 
         FinishReasonCategory finishReason = generation.getMetadata().getFinishReasonCategory();
         if (finishReason == FinishReasonCategory.TRUNCATED) {
-            throw new SummarizeException("OpenAI 요약이 출력 토큰 한도에서 중단되었습니다.");
+            throw new SummarizeException(Reason.SUMMARY_OUTPUT_TRUNCATED, "OpenAI 요약이 출력 토큰 한도에서 중단되었습니다.");
         }
         if (finishReason != FinishReasonCategory.COMPLETED) {
-            throw new SummarizeException("OpenAI 요약이 정상적으로 완료되지 않았습니다 (" + finishReason + ")");
+            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID,
+                    "OpenAI 요약이 정상적으로 완료되지 않았습니다 (" + finishReason + ")");
         }
 
         String text = generation.getOutput().getText();
         if (text == null || text.isBlank()) {
-            throw new SummarizeException("OpenAI 요약 응답이 비어 있습니다.");
+            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "OpenAI 요약 응답이 비어 있습니다.");
         }
         try {
             return outputConverter.convert(text);
         } catch (JacksonException e) {
-            throw new SummarizeException("OpenAI 요약 응답을 JSON으로 읽을 수 없습니다.", e);
+            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "OpenAI 요약 응답을 JSON으로 읽을 수 없습니다.", e);
         }
     }
 

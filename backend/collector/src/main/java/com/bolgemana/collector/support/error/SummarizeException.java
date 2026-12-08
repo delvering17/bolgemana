@@ -4,11 +4,19 @@ import com.bolgemana.collector.support.error.base.DomainException;
 
 public class SummarizeException extends DomainException {
 
-    public SummarizeException(String message) {
-        super("SUMMARIZE_EXCEPTION", message);
+    public enum Reason {
+        SUMMARY_INPUT_TOO_LONG,
+        SUMMARY_REQUEST_FAILED,
+        SUMMARY_RESPONSE_INVALID,
+        SUMMARY_OUTPUT_TRUNCATED,
+        SUMMARY_SAVE_FAILED
     }
 
-    public SummarizeException(String message, Throwable cause) {
-        super("SUMMARIZE_EXCEPTION", message, cause);
+    public SummarizeException(Reason reason, String message) {
+        this(reason, message, null);
+    }
+
+    public SummarizeException(Reason reason, String message, Throwable cause) {
+        super(reason.name(), message, cause);
     }
 }

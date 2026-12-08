@@ -3,6 +3,7 @@ package com.bolgemana.collector.application;
 import com.bolgemana.collector.application.summarizer.UpdateSummarizer;
 import com.bolgemana.collector.application.summarizer.dto.SummarizeResult;
 import com.bolgemana.collector.support.error.SummarizeException;
+import com.bolgemana.collector.support.error.SummarizeException.Reason;
 import com.bolgemana.collector.support.error.SummaryInputTooLongException;
 import com.bolgemana.collector.support.fixture.GithubReleaseResponseFixture;
 import com.bolgemana.collector.support.fixture.ToolFixture;
@@ -18,10 +19,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.BDDMockito.BDDMyOngoingStubbing;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -44,6 +48,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@ExtendWith(OutputCaptureExtension.class)
 class UpdateSummarizeServiceTest {
 
     private static final LocalDateTime COLLECTED_AT = LocalDateTime.of(2026, 12, 1, 10, 0);
@@ -136,7 +141,7 @@ class UpdateSummarizeServiceTest {
             RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
             assertThat(raw.startSummarizing()).isTrue();
             rawUpdateRepository.save(raw);
-            givenSummarize(raw).willThrow(new SummarizeException("모델 호출 실패"));
+            givenSummarize(raw).willThrow(new SummarizeException(Reason.SUMMARY_REQUEST_FAILED, "모델 호출 실패"));
 
             assertThat(updateSummarizeService.retry(raw.getId())).isEqualTo(SummaryOutcome.FAILED);
 
@@ -209,16 +214,17 @@ class UpdateSummarizeServiceTest {
 
         @Test
         @DisplayName("요약 실패 후 다음 건을 처리하고 빈 요약은 원제와 함께 보존한다")
-        void continuesAfterFailureAndStoresEmptySummary() {
+        void continuesAfterFailureAndStoresEmptySummary(CapturedOutput output) {
             RawUpdate failed = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
             RawUpdate empty = saveRawUpdate(102L, "0.174.2", COLLECTED_AT);
             givenSummarize(failed)
-                    .willThrow(new SummarizeException("OpenAI 요약 요청 실패 (context_length_exceeded)"));
+                    .willThrow(new SummarizeException(Reason.SUMMARY_REQUEST_FAILED, "OpenAI 요약 요청 실패"));
             givenSummarize(empty)
                     .willReturn(new SummarizeResult("빈 요약의 제목", ""));
 
             updateSummarizeService.summarize();
 
+            assertThat(output.getOut()).contains("code=SUMMARY_REQUEST_FAILED");
             InOrder calls = inOrder(updateSummarizer);
             calls.verify(updateSummarizer).summarize(failed.getRawTitle(), failed.getReleaseVersion(), failed.getRawBody());
             calls.verify(updateSummarizer).summarize(empty.getRawTitle(), empty.getReleaseVersion(), empty.getRawBody());
@@ -235,7 +241,7 @@ class UpdateSummarizeServiceTest {
 
         @Test
         @DisplayName("요약 저장이 실패하면 원본을 FAILED로 남기고 다음 건의 저장을 완료한다")
-        void isolatesDatabaseWriteFailure() {
+        void isolatesDatabaseWriteFailure(CapturedOutput output) {
             RawUpdate oversized = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
             RawUpdate valid = saveRawUpdate(102L, "0.174.2", COLLECTED_AT);
             givenSummarize(oversized).willReturn(new SummarizeResult("긴 본문", "- 변경 사항\n".repeat(10_000)));
@@ -243,6 +249,7 @@ class UpdateSummarizeServiceTest {
 
             updateSummarizeService.summarize();
 
+            assertThat(output.getOut()).contains("code=SUMMARY_SAVE_FAILED");
             assertThat(updateSummaryRepository.findAll())
                     .extracting(UpdateSummary::getRawUpdateId)
                     .containsExactly(valid.getId());

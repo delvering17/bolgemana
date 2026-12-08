@@ -12,15 +12,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.HttpClientErrorException;
 
 import java.net.URI;
 import java.time.LocalDateTime;
@@ -33,6 +36,7 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.given;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@ExtendWith(OutputCaptureExtension.class)
 class ToolUpdateCollectServiceTest {
 
     @Autowired
@@ -110,14 +114,16 @@ class ToolUpdateCollectServiceTest {
         }
 
         @Test
-        @DisplayName("GitHub 요청이 실패해도 다음 공식 변경 이력은 커밋한다")
-        void isolatesSourceFailure() {
+        @DisplayName("지원하지 않는 도구와 HTTP 실패를 구분하고 나머지 변경 이력을 커밋한다")
+        void isolatesSourceFailure(CapturedOutput output) {
+            toolRepository.save(Tool.create("unconfigured", "미지원 도구", SourceType.HTML_CHANGELOG,
+                    "https://example.test/changelog", LocalDateTime.of(2026, 12, 1, 0, 0)));
             Tool github = toolRepository.save(ToolFixture.of("codex", "Codex"));
             var changelogUri = URI.create("https://ai.google.dev/gemini-api/docs/changelog");
             Tool changelog = toolRepository.save(Tool.create("gemini-api", "Gemini API", SourceType.HTML_CHANGELOG,
                     changelogUri.toString(), LocalDateTime.of(2026, 12, 1, 0, 0)));
             given(githubReleaseClient.getReleases(any(URI.class), nullable(String.class)))
-                    .willThrow(new RestClientException("GitHub temporarily unavailable"));
+                    .willThrow(new HttpClientErrorException(HttpStatus.FORBIDDEN));
             given(changelogClient.get(changelogUri, null)).willAnswer(invocation -> {
                 assertThat(TransactionSynchronizationManager.getResourceMap()).isEmpty();
                 return ResponseEntity.ok().eTag("\"gemini-etag\"").contentType(MediaType.valueOf("text/markdown"))
@@ -126,6 +132,9 @@ class ToolUpdateCollectServiceTest {
 
             toolUpdateCollectService.collect();
 
+            assertThat(output.getOut())
+                    .contains("slug=unconfigured, sourceType=HTML_CHANGELOG, code=COLLECT_UNSUPPORTED_SOURCE")
+                    .contains("slug=codex, sourceType=GITHUB_RELEASES, code=COLLECT_HTTP_FAILED, httpStatus=403");
             assertThat(rawUpdateRepository.findAll())
                     .extracting(RawUpdate::getExternalId, RawUpdate::getToolId)
                     .containsExactlyInAnyOrder(
