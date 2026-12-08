@@ -1,11 +1,13 @@
 package com.bolgemana.mail.digest;
 
+import com.bolgemana.domain.SubscriberRepository;
 import com.bolgemana.domain.Tool;
 import com.bolgemana.domain.ToolRepository;
 import com.bolgemana.domain.UpdateSummary;
 import com.bolgemana.domain.UpdateSummaryRepository;
 import com.bolgemana.mail.digest.DigestToolUpdates.DigestUpdate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -18,12 +20,21 @@ import java.util.stream.Collectors;
 @Component
 class DigestContentReader {
 
+    private final SubscriberRepository subscribers;
     private final UpdateSummaryRepository summaries;
     private final ToolRepository tools;
 
-    DigestContentReader(UpdateSummaryRepository summaries, ToolRepository tools) {
+    DigestContentReader(SubscriberRepository subscribers, UpdateSummaryRepository summaries, ToolRepository tools) {
+        this.subscribers = subscribers;
         this.summaries = summaries;
         this.tools = tools;
+    }
+
+    @Transactional
+    public List<Long> findRecipientIds(LocalDate date) {
+        // 발송일 배정을 마친 요약이 커밋된 뒤 대상 조회를 시작한다.
+        summaries.lockIssueAssignment();
+        return subscribers.findDigestRecipientIds(date);
     }
 
     DigestContent read(Long subscriberId, LocalDate date) {

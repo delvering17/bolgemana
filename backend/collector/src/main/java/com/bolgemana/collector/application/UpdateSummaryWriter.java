@@ -44,6 +44,7 @@ class UpdateSummaryWriter {
                 && updateSummaryRepository.existsByRawUpdateId(rawUpdateId)) {
             return;
         }
+        updateSummaryRepository.lockIssueAssignment();
         LocalDateTime summarizedAt = KoreanTime.now();
         rawUpdate.markSummarized();
         updateSummaryRepository.save(

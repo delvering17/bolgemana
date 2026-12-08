@@ -1,15 +1,16 @@
 package com.bolgemana.mail.digest;
 
-import com.bolgemana.domain.SubscriberRepository;
 import com.bolgemana.mail.digest.DigestDeliveries.Reservation;
 import com.bolgemana.mail.digest.DigestDeliveries.DigestEmail;
 import com.bolgemana.mail.digest.DigestDeliveryException.Stage;
 import com.bolgemana.time.KoreanTime;
+import org.eclipse.angus.mail.util.MailConnectException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailParseException;
 import org.springframework.mail.MailPreparationException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.stereotype.Service;
 
@@ -22,12 +23,12 @@ class DailyDigestService {
 
     private static final Logger log = LoggerFactory.getLogger(DailyDigestService.class);
 
-    private final SubscriberRepository subscribers;
+    private final DigestContentReader contentReader;
     private final DigestDeliveries deliveries;
     private final DigestMail mail;
 
-    DailyDigestService(SubscriberRepository subscribers, DigestDeliveries deliveries, DigestMail mail) {
-        this.subscribers = subscribers;
+    DailyDigestService(DigestContentReader contentReader, DigestDeliveries deliveries, DigestMail mail) {
+        this.contentReader = contentReader;
         this.deliveries = deliveries;
         this.mail = mail;
     }
@@ -40,7 +41,7 @@ class DailyDigestService {
         int sent = 0;
         int skipped = 0;
         int failed = 0;
-        for (Long subscriberId : subscribers.findDigestRecipientIds(date)) {
+        for (Long subscriberId : contentReader.findRecipientIds(date)) {
             try {
                 Reservation reservation = deliveries.reserve(subscriberId, date).orElse(null);
                 if (reservation == null) {
@@ -91,6 +92,9 @@ class DailyDigestService {
         } catch (MailAuthenticationException e) {
             throw recordFailure(deliveryId, Stage.SMTP_AUTHENTICATION, e);
         } catch (RuntimeException e) {
+            if (e instanceof MailSendException sendFailure && sendFailure.getCause() instanceof MailConnectException) {
+                throw recordFailure(deliveryId, Stage.SMTP_CONNECTION, e);
+            }
             // SMTP는 메시지를 수락한 뒤에도 연결 종료 과정에서 예외를 반환할 수 있다.
             throw new DigestDeliveryException(deliveryId, Stage.SMTP_CONFIRMATION, e);
         }

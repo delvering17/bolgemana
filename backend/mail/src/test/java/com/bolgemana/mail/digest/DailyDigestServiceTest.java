@@ -5,6 +5,8 @@ import com.bolgemana.time.DigestCalendar;
 import com.bolgemana.time.KoreanTime;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
+import org.eclipse.angus.mail.util.MailConnectException;
+import org.eclipse.angus.mail.util.SocketConnectException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -22,11 +24,19 @@ import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.net.ConnectException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -65,6 +75,9 @@ class DailyDigestServiceTest {
 
     @Autowired
     private UpdateSummaryRepository summaries;
+
+    @Autowired
+    private TransactionTemplate transactions;
 
     @Autowired
     private RawUpdateRepository rawUpdates;
@@ -165,6 +178,44 @@ class DailyDigestServiceTest {
         }
 
         @Test
+        @DisplayName("마감 직전 당일분으로 저장한 요약이 커밋된 뒤 구독자를 조회한다")
+        void waitsForAnUncommittedSummaryBeforeFindingRecipients() throws Exception {
+            addSubscriber("cutoff-transaction", codex);
+            CountDownLatch summarySaved = new CountDownLatch(1);
+            CountDownLatch allowCommit = new CountDownLatch(1);
+            CountDownLatch sendStarted = new CountDownLatch(1);
+
+            try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+                Future<?> publisher = workers.submit(() -> transactions.executeWithoutResult(status -> {
+                    summaries.lockIssueAssignment();
+                    saveUpdate(codex, "발송 직전 요약", "- 신규 기능", DIGEST_DATE.atTime(9, 9, 59));
+                    summarySaved.countDown();
+                    try {
+                        assertThat(allowCommit.await(5, TimeUnit.SECONDS)).isTrue();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                }));
+                Future<DigestSendSummary> sender;
+                try {
+                    assertThat(summarySaved.await(5, TimeUnit.SECONDS)).isTrue();
+                    sender = workers.submit(() -> {
+                        sendStarted.countDown();
+                        return digest.sendFor(DIGEST_DATE);
+                    });
+                    assertThat(sendStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                    assertThatThrownBy(() -> sender.get(250, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                } finally {
+                    allowCommit.countDown();
+                }
+                publisher.get(5, TimeUnit.SECONDS);
+                assertThat(sender.get(5, TimeUnit.SECONDS)).isEqualTo(new DigestSendSummary(1, 0, 0, List.of()));
+            }
+            verify(smtp).send(any(MimeMessagePreparator.class));
+        }
+
+        @Test
         @DisplayName("SMTP 인증이 실패한 구독자만 다시 시도한다")
         void retriesOnlyFailedDelivery() {
             Subscriber first = addSubscriber("first", codex);
@@ -185,6 +236,24 @@ class DailyDigestServiceTest {
                     .containsExactlyInAnyOrder(tuple(first.getId(), DeliveryStatus.SENT, 1, null),
                             tuple(second.getId(), DeliveryStatus.SENT, 0, null));
             verify(smtp, times(3)).send(any(MimeMessagePreparator.class));
+        }
+
+        @Test
+        @DisplayName("SMTP 연결 거부는 재시도 가능한 실패로 저장한다")
+        void retriesConnectionFailure() {
+            Subscriber subscriber = addSubscriber("connection", codex);
+            saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+            SocketConnectException socketError = new SocketConnectException("Connection refused",
+                    new ConnectException("Connection refused"), "smtp.example.test", 25, 5000);
+            doThrow(new MailSendException("Connection failed", new MailConnectException(socketError)))
+                    .doNothing().when(smtp).send(any(MimeMessagePreparator.class));
+
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 0, 1, List.of()));
+            assertThat(deliveries.findBySubscriberIdAndDigestDate(subscriber.getId(), DIGEST_DATE)).get()
+                    .extracting(DailyMailDelivery::getStatus, DailyMailDelivery::getLastError)
+                    .containsExactly(DeliveryStatus.FAILED, "DIGEST_SMTP_CONNECTION_FAILED (MailSendException)");
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0, List.of()));
+            verify(smtp, times(2)).send(any(MimeMessagePreparator.class));
         }
 
         @Test
