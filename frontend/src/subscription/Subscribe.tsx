@@ -10,6 +10,8 @@ export function Subscribe() {
   const [email, setEmail] = useState('')
   const selection = useToolSelection([])
   const submission = useSubmission()
+  const emailError = submission.error?.fieldErrors.email
+  const toolError = submission.error?.fieldErrors.toolIds
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -42,7 +44,8 @@ export function Subscribe() {
             <h2 className="display-title">뉴스레터 구독</h2>
             {tools.status === 'ready' && tools.value.length > 0 ? (
               <form className="form" onSubmit={submit}>
-                <ToolPicker tools={tools.value} selected={selection.selected} disabled={submission.busy} invalid={selection.invalid}
+                <ToolPicker tools={tools.value} selected={selection.selected} disabled={submission.busy}
+                  error={toolError ?? selection.error}
                   onChange={ids => {
                     selection.change(ids)
                     submission.reset()
@@ -50,9 +53,17 @@ export function Subscribe() {
                 <label className="email-field">
                   <span>이메일 주소</span>
                   <input required type="email" name="email" autoComplete="email" placeholder="email@example.com"
-                    maxLength={255} value={email} disabled={submission.busy} onChange={event => setEmail(event.target.value)} />
+                    maxLength={255} value={email} disabled={submission.busy}
+                    aria-invalid={emailError ? true : undefined}
+                    aria-describedby={emailError ? 'signup-email-error' : undefined}
+                    onChange={event => {
+                      setEmail(event.target.value)
+                      submission.reset()
+                    }} />
                 </label>
-                {submission.error && <p className="feedback feedback--error" role="alert">{submission.error}</p>}
+                {emailError && <p className="field-error" id="signup-email-error" role="alert">{emailError}</p>}
+                {submission.error && !emailError && !toolError &&
+                  <p className="feedback feedback--error" role="alert">{submission.error.message}</p>}
                 <button type="submit" className="button button--primary" disabled={submission.busy} aria-busy={submission.busy}>
                   {submission.busy ? '신청 중…' : '인증 메일 받기'}
                   {!submission.busy && <span className="arrow-mark" aria-hidden="true" />}
@@ -60,7 +71,7 @@ export function Subscribe() {
               </form>
             ) : tools.status === 'ready' ? (
               <PageLoading error="지금 구독할 수 있는 도구가 없어요." retry={retry} />
-            ) : <PageLoading error={tools.status === 'error' ? tools.message : undefined} retry={retry} />}
+            ) : <PageLoading error={tools.status === 'error' ? tools.error.message : undefined} retry={retry} />}
           </>
         )}
       </section>

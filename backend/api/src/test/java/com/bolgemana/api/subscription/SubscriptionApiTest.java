@@ -177,14 +177,29 @@ class SubscriptionApiTest {
         @Test
         @DisplayName("잘못된 이메일과 유효하지 않은 툴 선택은 구독을 생성하지 않는다")
         void rejectsInvalidRequests() throws Exception {
-            requestSubscription("invalid", codex).andExpect(status().isBadRequest());
-            requestSubscription(EMAIL).andExpect(status().isBadRequest());
-            requestSubscription(EMAIL, -1L).andExpect(status().isBadRequest());
+            requestSubscription("invalid", codex).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.fieldErrors.email").value("이메일 주소 형식을 확인해 주세요."));
+            requestSubscription(EMAIL).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors.toolIds").value("받아볼 도구를 한 개 이상 선택해 주세요."));
+            requestSubscription(EMAIL, -1L).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors.toolIds").value("선택한 도구를 다시 확인해 주세요."));
             requestSubscription(EMAIL, inactive).andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("INVALID_TOOL_SELECTION"));
+                    .andExpect(jsonPath("$.code").value("INVALID_TOOL_SELECTION"))
+                    .andExpect(jsonPath("$.fieldErrors.toolIds").isString());
             requestSubscription(EMAIL, Long.MAX_VALUE).andExpect(status().isBadRequest());
             assertThat(subscribers.count()).isZero();
             verifyNoInteractions(mailer);
+        }
+
+        @Test
+        @DisplayName("잘못된 JSON 형식과 누락된 인증 토큰을 구분한다")
+        void distinguishesMalformedRequests() throws Exception {
+            mvc.perform(post("/api/subscriptions").contentType(MediaType.APPLICATION_JSON).content("{"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST_BODY"));
+            mvc.perform(post(VERIFY)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
         }
 
         @Test

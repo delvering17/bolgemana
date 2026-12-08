@@ -25,6 +25,7 @@ const tokenActions = {
 export function TokenAction({ token, action }: { token: string; action: keyof typeof tokenActions }) {
   const submission = useSubmission()
   const page = tokenActions[action]
+  const linkError = submission.error?.isLinkError()
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -42,15 +43,23 @@ export function TokenAction({ token, action }: { token: string; action: keyof ty
             <>
               <h1 className="display-title">{page.title}</h1>
               <p className="action-description">{page.description}</p>
-              <form className="form" onSubmit={submit}>
-                {submission.error && <p className="feedback feedback--error" role="alert">{submission.error}</p>}
-                <button type="submit" className={`button ${action === 'verify' ? 'button--primary' : 'button--danger'}`}
-                  disabled={submission.busy} aria-busy={submission.busy}>
-                  {submission.busy ? '처리 중…' : page.button}
-                </button>
-              </form>
-              {action === 'verify' && submission.error && <a className="text-link" href="/">다시 구독 신청하기</a>}
-              {action === 'unsubscribe' && (
+              {submission.error && <p className="feedback feedback--error" role="alert">{submission.error.message}</p>}
+              {linkError ? (
+                action === 'verify' ? <a className="text-link" href="/">다시 구독 신청하기</a> : (
+                  <>
+                    <p>가장 최근에 받은 메일에서 수신거부 링크를 열어 주세요.</p>
+                    <a className="text-link" href="/">홈으로</a>
+                  </>
+                )
+              ) : (
+                <form className="form" onSubmit={submit}>
+                  <button type="submit" className={`button ${action === 'verify' ? 'button--primary' : 'button--danger'}`}
+                    disabled={submission.busy} aria-busy={submission.busy}>
+                    {submission.busy ? '처리 중…' : submission.error ? '다시 시도하기' : page.button}
+                  </button>
+                </form>
+              )}
+              {action === 'unsubscribe' && !linkError && (
                 <a className="text-link" href={`/manage?${new URLSearchParams({ token })}`}>구독 설정으로 돌아가기</a>
               )}
             </>

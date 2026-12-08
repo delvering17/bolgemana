@@ -13,21 +13,58 @@ export interface Settings {
   toolIds: number[]
 }
 
+type FieldErrors = Partial<Record<'email' | 'toolIds', string>>
+
+const linkErrorCodes = new Set([
+  'INVALID_TOKEN', 'INVALID_VERIFICATION_TOKEN', 'EXPIRED_VERIFICATION_TOKEN', 'INVALID_MANAGE_TOKEN',
+])
+
+export class ApiError extends Error {
+  readonly code?: string
+  readonly status?: number
+  readonly fieldErrors: FieldErrors
+
+  constructor(message: string, options: ErrorOptions & { code?: string; status?: number; fieldErrors?: FieldErrors } = {}) {
+    super(message, options)
+    this.code = options.code
+    this.status = options.status
+    this.fieldErrors = options.fieldErrors ?? {}
+  }
+
+  isLinkError() {
+    return this.code !== undefined && linkErrorCodes.has(this.code)
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+}
+
 async function request(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
     response = await fetch(apiBase + path, init)
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new Error('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.', { cause: error })
+    throw new ApiError('서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.', { code: 'NETWORK_ERROR', cause: error })
   }
 
   if (!response.ok) {
     const problem: unknown = await response.json().catch(() => null)
-    if (problem && typeof problem === 'object' && 'detail' in problem && typeof problem.detail === 'string') {
-      throw new Error(problem.detail)
+    if (!isRecord(problem)) {
+      throw new ApiError(requestFailed, { status: response.status })
     }
-    throw new Error(requestFailed)
+
+    const fields: FieldErrors = {}
+    if (isRecord(problem.fieldErrors)) {
+      const { email, toolIds } = problem.fieldErrors
+      if (typeof email === 'string') fields.email = email
+      if (typeof toolIds === 'string') fields.toolIds = toolIds
+    }
+    throw new ApiError(
+      typeof problem.detail === 'string' ? problem.detail : requestFailed,
+      { code: typeof problem.code === 'string' ? problem.code : undefined, status: response.status, fieldErrors: fields },
+    )
   }
 
   return response
@@ -50,8 +87,8 @@ function json(method: 'POST' | 'PUT', body: object): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
 }
 
-export function messageFrom(error: unknown): string {
-  return error instanceof Error ? error.message : requestFailed
+export function errorFrom(error: unknown): ApiError {
+  return error instanceof ApiError ? error : new ApiError(requestFailed, { cause: error })
 }
 
 export const api = {

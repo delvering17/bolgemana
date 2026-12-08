@@ -23,7 +23,13 @@ export function Manage({ token }: { token: string }) {
         <ManageForm settings={state.value.settings} tools={state.value.tools} token={token} />
       ) : (
         <section className="panel settings-form">
-          <PageLoading error={state.status === 'error' ? state.message : undefined} retry={retry} />
+          {state.status === 'error' && state.error.isLinkError() ? (
+            <>
+              <p className="feedback feedback--error" role="alert">{state.error.message}</p>
+              <p>가장 최근에 받은 메일에서 구독 설정 링크를 열어 주세요.</p>
+              <a className="button button--secondary" href="/">홈으로</a>
+            </>
+          ) : <PageLoading error={state.status === 'error' ? state.error.message : undefined} retry={retry} />}
         </section>
       )}
     </main>
@@ -35,6 +41,7 @@ const statusLabels = { ACTIVE: '구독 중', PENDING: '인증 대기', UNSUBSCRI
 function ManageForm({ settings, tools, token }: { settings: Settings; tools: Tool[]; token: string }) {
   const selection = useToolSelection(() => settings.toolIds.filter(id => tools.some(tool => tool.id === id)))
   const submission = useSubmission()
+  const toolError = submission.error?.fieldErrors.toolIds
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -68,13 +75,14 @@ function ManageForm({ settings, tools, token }: { settings: Settings; tools: Too
             )}
             <form className="form" onSubmit={submit}>
               {tools.length > 0 ? (
-                <ToolPicker tools={tools} selected={selection.selected} disabled={submission.busy} invalid={selection.invalid}
+                <ToolPicker tools={tools} selected={selection.selected} disabled={submission.busy}
+                  error={toolError ?? selection.error}
                   onChange={ids => {
                     selection.change(ids)
                     submission.reset()
                   }} />
               ) : <p className="field-hint">지금 선택할 수 있는 도구가 없어요.</p>}
-              {submission.error && <p role="alert" className="feedback feedback--error">{submission.error}</p>}
+              {submission.error && !toolError && <p role="alert" className="feedback feedback--error">{submission.error.message}</p>}
               {submission.succeeded && <p role="status" className="feedback feedback--success">구독 설정을 저장했어요.</p>}
               <button type="submit" className="button button--primary" disabled={submission.busy || tools.length === 0}
                 aria-busy={submission.busy}>

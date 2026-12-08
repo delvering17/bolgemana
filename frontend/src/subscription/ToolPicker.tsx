@@ -10,17 +10,17 @@ const toolLogos = new Map([
   ['antigravity', '/images/tools/antigravity.png'],
 ])
 
-export function ToolPicker({ tools, selected, onChange, disabled, invalid }: {
+export function ToolPicker({ tools, selected, onChange, disabled, error }: {
   tools: Tool[]
   selected: number[]
   onChange: (value: number[]) => void
   disabled: boolean
-  invalid: boolean
+  error?: string
 }) {
   const errorId = useId()
 
   return (
-    <fieldset disabled={disabled} className="tool-picker" aria-describedby={invalid ? errorId : undefined}>
+    <fieldset disabled={disabled} className="tool-picker" aria-describedby={error ? errorId : undefined}>
       <legend>받아볼 도구</legend>
       <div className="tool-grid">
         {tools.map(tool => {
@@ -35,8 +35,8 @@ export function ToolPicker({ tools, selected, onChange, disabled, invalid }: {
               <input
                 type="checkbox"
                 checked={selected.includes(tool.id)}
-                aria-invalid={invalid || undefined}
-                aria-describedby={invalid ? errorId : undefined}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? errorId : undefined}
                 onChange={event => onChange(event.target.checked
                   ? [...selected, tool.id]
                   : selected.filter(id => id !== tool.id))}
@@ -45,7 +45,7 @@ export function ToolPicker({ tools, selected, onChange, disabled, invalid }: {
           )
         })}
       </div>
-      {invalid && <p className="field-error" id={errorId} role="alert">받아볼 도구를 한 개 이상 선택해 주세요.</p>}
+      {error && <p className="field-error" id={errorId} role="alert">{error}</p>}
     </fieldset>
   )
 }
@@ -67,5 +67,5 @@ export function useToolSelection(initialSelection: number[] | (() => number[])) 
     return false
   }
 
-  return { selected, invalid, change, validate }
+  return { selected, error: invalid ? '받아볼 도구를 한 개 이상 선택해 주세요.' : undefined, change, validate }
 }

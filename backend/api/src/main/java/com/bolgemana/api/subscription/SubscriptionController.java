@@ -54,10 +54,20 @@ class SubscriptionController {
         return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
-    record SubscribeRequest(@NotBlank @Email @Size(max = 255) String email,
-                            @NotEmpty List<@NotNull @Positive Long> toolIds) {
+    record SubscribeRequest(
+            @NotBlank(message = "이메일 주소를 입력해 주세요.")
+            @Email(message = "이메일 주소 형식을 확인해 주세요.")
+            @Size(max = 255, message = "이메일 주소는 {max}자 이내로 입력해 주세요.") String email,
+            @NotEmpty(message = "받아볼 도구를 한 개 이상 선택해 주세요.")
+            List<@NotNull(message = "선택한 도구를 다시 확인해 주세요.")
+                 @Positive(message = "선택한 도구를 다시 확인해 주세요.") Long> toolIds
+    ) {
     }
 
-    record ToolSelection(@NotEmpty List<@NotNull @Positive Long> toolIds) {
+    record ToolSelection(
+            @NotEmpty(message = "받아볼 도구를 한 개 이상 선택해 주세요.")
+            List<@NotNull(message = "선택한 도구를 다시 확인해 주세요.")
+                 @Positive(message = "선택한 도구를 다시 확인해 주세요.") Long> toolIds
+    ) {
     }
 }

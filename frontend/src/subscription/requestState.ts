@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { messageFrom } from '../api'
+import { errorFrom } from '../api'
+import type { ApiError } from '../api'
 
 type Resource<T> =
   | { status: 'loading' }
-  | { status: 'error'; message: string }
+  | { status: 'error'; error: ApiError }
   | { status: 'ready'; value: T }
 
 export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
@@ -17,7 +18,7 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
         if (!controller.signal.aborted) setState({ status: 'ready', value })
       })
       .catch(error => {
-        if (!controller.signal.aborted) setState({ status: 'error', message: messageFrom(error) })
+        if (!controller.signal.aborted) setState({ status: 'error', error: errorFrom(error) })
       })
     return () => controller.abort()
   }, [load, attempt])
@@ -32,7 +33,7 @@ export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
 
 type Submission =
   | { status: 'idle' | 'submitting' | 'success' }
-  | { status: 'error'; message: string }
+  | { status: 'error'; error: ApiError }
 
 export function useSubmission() {
   const [state, setState] = useState<Submission>({ status: 'idle' })
@@ -45,14 +46,14 @@ export function useSubmission() {
       await request()
       setState({ status: 'success' })
     } catch (error) {
-      setState({ status: 'error', message: messageFrom(error) })
+      setState({ status: 'error', error: errorFrom(error) })
     }
   }
 
   return {
     busy,
     succeeded: state.status === 'success',
-    error: state.status === 'error' ? state.message : '',
+    error: state.status === 'error' ? state.error : undefined,
     submit,
     reset: () => setState({ status: 'idle' }),
   }
