@@ -48,9 +48,7 @@ class HtmlChangelogCollector implements UpdateCollector {
                 return UpdateCollectResult.notModified();
             }
 
-            String payload = response.getBody();
-            String newEtag = startDate.etagWithoutStartDate(response.getHeaders().getETag());
-            return parse(tool, uri, payload, response.getHeaders().getContentType(), response.getStatusCode(), newEtag);
+            return parse(tool, uri, response);
         } catch (RestClientResponseException e) {
             throw new CollectException(Reason.COLLECT_HTTP_FAILED, "공식 변경 이력 요청에 실패했습니다.", e.getStatusCode(), null, e);
         } catch (RestClientException e) {
@@ -58,7 +56,11 @@ class HtmlChangelogCollector implements UpdateCollector {
         }
     }
 
-    private UpdateCollectResult parse(Tool tool, URI uri, String payload, MediaType type, HttpStatusCode status, String newEtag) {
+    private UpdateCollectResult parse(Tool tool, URI uri, ResponseEntity<String> response) {
+        String payload = response.getBody();
+        String newEtag = startDate.etagWithoutStartDate(response.getHeaders().getETag());
+        MediaType type = response.getHeaders().getContentType();
+        HttpStatusCode status = response.getStatusCode();
         if (payload == null) {
             throw emptyChangelog(status);
         }

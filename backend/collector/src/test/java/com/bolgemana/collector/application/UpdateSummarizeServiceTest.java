@@ -263,6 +263,21 @@ class UpdateSummarizeServiceTest {
         }
 
         @Test
+        @DisplayName("예상하지 못한 모델 호출 오류도 실패를 기록하고 다음 원본을 요약한다")
+        void isolatesUnexpectedModelFailure(CapturedOutput output) {
+            RawUpdate failed = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
+            RawUpdate valid = saveRawUpdate(102L, "0.174.2", COLLECTED_AT);
+            givenSummarize(failed).willThrow(new IllegalStateException("unexpected model failure"));
+            givenSummarize(valid).willReturn(new SummarizeResult("기능 추가", "- 새 기능"));
+
+            assertThat(updateSummarizeService.summarize()).isEqualTo(new UpdateSummarizeService.SummaryRun(1, 0, 1));
+
+            assertThat(output.getOut()).contains("code=SUMMARY_REQUEST_FAILED", "cause=IllegalStateException");
+            assertThat(rawUpdateRepository.findById(failed.getId())).hasValueSatisfying(update ->
+                    assertThat(update.getSummarizeStatus()).isEqualTo(SummarizeStatus.FAILED));
+        }
+
+        @Test
         @DisplayName("요약 저장이 실패하면 원본을 FAILED로 남기고 다음 건의 저장을 완료한다")
         void rejectsOutputLargerThanTheDatabaseColumn(CapturedOutput output) {
             RawUpdate oversized = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
@@ -288,15 +303,15 @@ class UpdateSummarizeServiceTest {
         @DisplayName("일시적인 저장 실패가 발생하면 같은 모델 응답을 다시 저장한다")
         void retriesTheSaveWithTheSameModelResponse() {
             RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
-            String title = "정상 요약";
-            String content = "- 오류를 수정했다.";
-            givenSummarize(raw).willReturn(new SummarizeResult(title, content));
+            SummarizeResult response = new SummarizeResult("정상 요약", "- 오류를 수정했다.");
+            NormalizedSummary summary = NormalizedSummary.from(response, raw.getRawTitle());
+            givenSummarize(raw).willReturn(response);
             doThrow(new TransientDataAccessResourceException("일시적인 DB 오류"))
-                    .doCallRealMethod().when(updateSummaryWriter).save(raw.getId(), title, content);
+                    .doCallRealMethod().when(updateSummaryWriter).save(raw.getId(), summary);
 
             updateSummarizeService.summarize();
 
-            assertThat(updateSummaryRepository.findAll()).extracting(UpdateSummary::getTitle).containsExactly(title);
+            assertThat(updateSummaryRepository.findAll()).extracting(UpdateSummary::getTitle).containsExactly(response.title());
             assertThat(rawUpdateRepository.findById(raw.getId())).hasValueSatisfying(update ->
                     assertThat(update.getSummarizeStatus()).isEqualTo(SummarizeStatus.DONE));
             verify(updateSummarizer).summarize(raw.getRawTitle(), raw.getReleaseVersion(), raw.getRawBody());
@@ -306,11 +321,11 @@ class UpdateSummarizeServiceTest {
         @DisplayName("요약 저장 실패를 별도 상태로 기록하고 다음 배치에서 모델을 다시 호출하지 않는다")
         void skipsAutomaticModelCallsAfterSaveFailure() {
             RawUpdate raw = saveRawUpdate(101L, "0.174.1", COLLECTED_AT);
-            String title = "정상 요약";
-            String content = "- 오류를 수정했다.";
-            givenSummarize(raw).willReturn(new SummarizeResult(title, content));
+            SummarizeResult response = new SummarizeResult("정상 요약", "- 오류를 수정했다.");
+            NormalizedSummary summary = NormalizedSummary.from(response, raw.getRawTitle());
+            givenSummarize(raw).willReturn(response);
             doThrow(new DataAccessResourceFailureException("DB 저장 실패"))
-                    .when(updateSummaryWriter).save(raw.getId(), title, content);
+                    .when(updateSummaryWriter).save(raw.getId(), summary);
 
             updateSummarizeService.summarize();
             updateSummarizeService.summarize();

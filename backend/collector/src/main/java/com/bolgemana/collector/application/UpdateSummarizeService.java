@@ -7,7 +7,6 @@ import com.bolgemana.collector.support.error.SummarizeException.Reason;
 import com.bolgemana.collector.support.error.SummaryInputTooLongException;
 import com.bolgemana.domain.RawUpdate;
 import com.bolgemana.domain.RawUpdateRepository;
-import com.bolgemana.domain.UpdateSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.TransientDataAccessException;
@@ -15,8 +14,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.nio.charset.StandardCharsets;
 
 @Service
 public class UpdateSummarizeService {
@@ -72,9 +69,9 @@ public class UpdateSummarizeService {
             return SummaryOutcome.NOT_CLAIMED;
         }
 
-        SummarizeResult result;
+        NormalizedSummary result;
         try {
-            result = normalizeSummary(rawUpdate, requestSummary(rawUpdate));
+            result = NormalizedSummary.from(requestSummary(rawUpdate), rawUpdate.getRawTitle());
         } catch (SummarizeException e) {
             return recordFailure(rawUpdate, e);
         }
@@ -88,12 +85,12 @@ public class UpdateSummarizeService {
         }
     }
 
-    private void saveSummaryWithRetry(Long rawUpdateId, SummarizeResult result) {
+    private void saveSummaryWithRetry(Long rawUpdateId, NormalizedSummary result) {
         try {
-            updateSummaryWriter.save(rawUpdateId, result.title(), result.content());
+            updateSummaryWriter.save(rawUpdateId, result);
         } catch (TransientDataAccessException | CannotCreateTransactionException firstFailure) {
             log.warn("[요약] 동일 응답 저장 재시도 rawUpdateId={}, cause={}", rawUpdateId, firstFailure.getClass().getSimpleName());
-            updateSummaryWriter.save(rawUpdateId, result.title(), result.content());
+            updateSummaryWriter.save(rawUpdateId, result);
         }
     }
 
@@ -104,35 +101,6 @@ public class UpdateSummarizeService {
             throw e;
         } catch (RuntimeException e) {
             throw new SummarizeException(Reason.SUMMARY_REQUEST_FAILED, "모델에 요약을 요청하지 못했습니다.", e);
-        }
-    }
-
-    private static SummarizeResult normalizeSummary(RawUpdate rawUpdate, SummarizeResult result) {
-        if (result == null || result.content() == null) {
-            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 응답에 본문 필드가 없습니다.");
-        }
-        String content = result.content();
-        String title = result.title();
-        if (content.isBlank()) {
-            content = "";
-            title = rawUpdate.getRawTitle();
-        }
-        validateTitle(title, !content.isEmpty());
-        if (content.getBytes(StandardCharsets.UTF_8).length > UpdateSummary.CONTENT_MAX_BYTES) {
-            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 본문이 저장 가능한 바이트 수를 초과했습니다.");
-        }
-        return new SummarizeResult(title, content);
-    }
-
-    private static void validateTitle(String title, boolean hasContent) {
-        if (title == null || title.isBlank()) {
-            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 응답에 제목이 없습니다.");
-        }
-        if (hasContent && (title.contains("\n") || title.contains("\r"))) {
-            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 제목은 한 줄이어야 합니다.");
-        }
-        if (title.codePointCount(0, title.length()) > UpdateSummary.TITLE_MAX_LENGTH) {
-            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 제목이 저장 가능한 글자 수를 초과했습니다.");
         }
     }
 

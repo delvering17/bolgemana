@@ -3,12 +3,15 @@ package com.bolgemana.domain;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Entity
 @Table(name = "raw_updates")
 public class RawUpdate {
 
     public static final int MAX_SUMMARIZE_FAILURES = 3;
+    private static final List<SummarizeStatus> MANUAL_RETRY_STATUSES = List.of(
+            SummarizeStatus.SUMMARIZING, SummarizeStatus.INPUT_TOO_LONG, SummarizeStatus.SAVE_FAILED);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -87,12 +90,9 @@ public class RawUpdate {
     }
 
     public void markPendingForManualRetry() {
-        if (summarizeStatus != SummarizeStatus.SUMMARIZING
-                && summarizeStatus != SummarizeStatus.INPUT_TOO_LONG
-                && summarizeStatus != SummarizeStatus.SAVE_FAILED) {
-            throw new IllegalStateException("요약 재실행 대상이 아닙니다. rawUpdateId=%s, currentStatus=%s, allowedStatuses=[%s, %s, %s]"
-                    .formatted(id, summarizeStatus, SummarizeStatus.SUMMARIZING,
-                            SummarizeStatus.INPUT_TOO_LONG, SummarizeStatus.SAVE_FAILED));
+        if (summarizeStatus == null || !MANUAL_RETRY_STATUSES.contains(summarizeStatus)) {
+            throw new IllegalStateException("요약 재실행 대상이 아닙니다. rawUpdateId=%s, currentStatus=%s, allowedStatuses=%s"
+                    .formatted(id, summarizeStatus, MANUAL_RETRY_STATUSES));
         }
         summarizeStatus = SummarizeStatus.PENDING;
     }

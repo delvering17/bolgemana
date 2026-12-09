@@ -3,7 +3,6 @@ package com.bolgemana.collector.application.collector;
 import com.bolgemana.collector.application.collector.dto.CollectedUpdate;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
-import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.time.LocalDate;
@@ -48,7 +47,7 @@ final class AntigravityChangelogParser {
         String version = null;
         String source;
         if (versionLink == null) {
-            source = UriComponentsBuilder.fromUri(page).fragment(row.id()).build(true).toUriString();
+            source = ChangelogLinks.sectionUrl(page, row.id());
         } else {
             version = versionLink.text();
             source = versionLink.absUrl("href");

@@ -4,9 +4,6 @@ import com.bolgemana.collector.application.summarizer.dto.SummarizeResult;
 import com.bolgemana.collector.support.error.SummarizeException;
 import com.bolgemana.collector.support.error.SummarizeException.Reason;
 import com.bolgemana.collector.support.error.SummaryInputTooLongException;
-import com.knuddels.jtokkit.Encodings;
-import com.knuddels.jtokkit.api.Encoding;
-import com.knuddels.jtokkit.api.EncodingType;
 import com.openai.errors.OpenAIServiceException;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.client.ChatClient;
@@ -22,16 +19,11 @@ import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 
-import java.util.Map;
-
 @Component
 public class ReleaseNoteSummarizer implements UpdateSummarizer {
 
     private final ChatClient chatClient;
-    private final PromptTemplate userPrompt;
-    private final Encoding tokenizer = Encodings.newLazyEncodingRegistry().getEncoding(EncodingType.O200K_BASE);
-    private final int maxInputTokens;
-    private final int systemTokens;
+    private final ReleaseNotePrompt prompt;
     private final BeanOutputConverter<SummarizeResult> outputConverter =
             new BeanOutputConverter<>(SummarizeResult.class);
 
@@ -41,30 +33,18 @@ public class ReleaseNoteSummarizer implements UpdateSummarizer {
             @Value("classpath:/prompts/release-note-summary-user-prompt.st") Resource userPrompt,
             @Value("${bolgemana.collector.max-input-tokens:111616}") int maxInputTokens
     ) {
-        if (maxInputTokens <= 0) {
-            throw new IllegalArgumentException("bolgemana.collector.max-input-tokens는 양수여야 합니다.");
-        }
         String systemText = new PromptTemplate(systemPrompt).render();
         String outputSchema = outputConverter.getJsonSchema();
+        this.prompt = new ReleaseNotePrompt(userPrompt, systemText, outputSchema, maxInputTokens);
         this.chatClient = chatClientBuilder
                 .defaultSystem(systemText)
                 .defaultOptions(OpenAiChatOptions.builder().outputSchema(outputSchema))
                 .build();
-        this.userPrompt = new PromptTemplate(userPrompt);
-        this.maxInputTokens = maxInputTokens;
-        this.systemTokens = tokenizer.countTokensOrdinary(systemText) + tokenizer.countTokensOrdinary(outputSchema);
     }
 
     @Override
     public SummarizeResult summarize(String title, @Nullable String releaseVersion, String content) {
-        String userText = userPrompt.render(Map.of("title", title,
-                "releaseVersion", releaseVersion == null ? "" : releaseVersion, "content", content));
-        int inputTokens = systemTokens + tokenizer.countTokensOrdinary(userText);
-        if (inputTokens > maxInputTokens) {
-            throw new SummaryInputTooLongException("요약 입력 토큰 추정치가 한도를 초과했습니다 (%d > %d)."
-                    .formatted(inputTokens, maxInputTokens));
-        }
-
+        String userText = prompt.render(title, releaseVersion, content);
         ChatResponse response = requestCompletion(userText);
         return parseCompletion(response);
     }

@@ -16,7 +16,21 @@ import java.util.stream.Collectors;
 
 final class DatedChangelogChanges {
 
-    private DatedChangelogChanges() {
+    private final String dateId;
+    private final Set<String> usedIds = new HashSet<>();
+    private final Map<String, Integer> remainingLineCounts = new HashMap<>();
+    private int nextSectionNumber;
+
+    private DatedChangelogChanges(LocalDate date, List<RawUpdate> history) {
+        dateId = date.toString();
+        for (RawUpdate update : history) {
+            usedIds.add(update.getExternalId());
+            update.getRawBody().lines()
+                    .map(String::strip)
+                    .filter(line -> !line.isEmpty())
+                    .forEach(line -> remainingLineCounts.merge(line, 1, Integer::sum));
+        }
+        nextSectionNumber = Math.max(1, usedIds.size());
     }
 
     static List<CollectedUpdate> findNewUpdates(List<ChangelogSection> sections, List<RawUpdate> storedUpdates) {
@@ -26,69 +40,48 @@ final class DatedChangelogChanges {
                 .collect(Collectors.groupingBy(ChangelogSection::date, LinkedHashMap::new, Collectors.toList()));
         List<CollectedUpdate> additions = new ArrayList<>();
         sectionsByDate.forEach((date, dailySections) -> {
-            String dateId = date.toString();
-            List<RawUpdate> storedUpdatesForDate = storedUpdatesByDate.getOrDefault(dateId, List.of());
-            additions.addAll(findNewUpdatesForDate(dateId, dailySections, storedUpdatesForDate));
+            List<RawUpdate> history = storedUpdatesByDate.getOrDefault(date.toString(), List.of());
+            DatedChangelogChanges changes = new DatedChangelogChanges(date, history);
+            changes.collectNewSections(dailySections, additions);
         });
         return List.copyOf(additions);
     }
 
-    private static List<CollectedUpdate> findNewUpdatesForDate(String dateId, List<ChangelogSection> sections, List<RawUpdate> storedUpdates) {
-        Map<String, Integer> remainingStoredLineCounts = countStoredLines(storedUpdates);
-        Set<String> usedIds = storedUpdates.stream()
-                .map(RawUpdate::getExternalId)
-                .collect(Collectors.toCollection(HashSet::new));
-        List<CollectedUpdate> additions = new ArrayList<>();
-        int nextSectionNumber = Math.max(1, usedIds.size());
+    private void collectNewSections(List<ChangelogSection> sections, List<CollectedUpdate> additions) {
         for (ChangelogSection section : sections) {
-            String body = extractNewLines(section.body(), remainingStoredLineCounts);
-            if (body.isEmpty()) {
-                continue;
+            String body = extractNewLines(section.body());
+            if (!body.isEmpty()) {
+                additions.add(section.toCollectedUpdate(allocateExternalId(), body));
             }
-            String id = dateId;
-            if (!usedIds.isEmpty()) {
-                nextSectionNumber = findUnusedSectionNumber(dateId, nextSectionNumber, usedIds);
-                id = createSectionId(dateId, nextSectionNumber);
-                nextSectionNumber++;
+        }
+    }
+
+    private String allocateExternalId() {
+        if (usedIds.isEmpty()) {
+            usedIds.add(dateId);
+            return dateId;
+        }
+        while (true) {
+            String id = dateId + ":section:" + nextSectionNumber;
+            nextSectionNumber++;
+            if (usedIds.add(id)) {
+                return id;
             }
-            usedIds.add(id);
-            additions.add(new CollectedUpdate(id, section.title(), null, body, section.sourceUrl(), section.date().atStartOfDay()));
         }
-        return additions;
     }
 
-    private static Map<String, Integer> countStoredLines(List<RawUpdate> storedUpdates) {
-        Map<String, Integer> lineCounts = new HashMap<>();
-        storedUpdates.stream()
-                .flatMap(update -> update.getRawBody().lines())
-                .map(String::strip)
-                .filter(line -> !line.isEmpty())
-                .forEach(line -> lineCounts.merge(line, 1, Integer::sum));
-        return lineCounts;
-    }
-
-    private static int findUnusedSectionNumber(String dateId, int firstCandidate, Set<String> usedIds) {
-        int sectionNumber = firstCandidate;
-        while (usedIds.contains(createSectionId(dateId, sectionNumber))) {
-            sectionNumber++;
-        }
-        return sectionNumber;
-    }
-
-    private static String createSectionId(String dateId, int sectionNumber) {
-        return dateId + ":section:" + sectionNumber;
-    }
-
-    private static String extractNewLines(String body, Map<String, Integer> remainingStoredLineCounts) {
+    private String extractNewLines(String body) {
         List<String> additions = new ArrayList<>();
         for (String line : body.lines().toList()) {
             String text = line.strip();
             if (text.isEmpty()) {
                 continue;
             }
-            Integer remaining = remainingStoredLineCounts.computeIfPresent(text, (key, count) -> count - 1);
-            if (remaining == null || remaining < 0) {
+            int remaining = remainingLineCounts.getOrDefault(text, 0);
+            if (remaining == 0) {
                 additions.add(line);
+            } else {
+                remainingLineCounts.put(text, remaining - 1);
             }
         }
         return String.join("\n", additions);

@@ -38,7 +38,7 @@ class UpdateSummaryWriter {
     }
 
     @Transactional
-    public void save(Long rawUpdateId, String title, String content) {
+    public void save(Long rawUpdateId, NormalizedSummary summary) {
         RawUpdate rawUpdate = findByIdForUpdate(rawUpdateId);
         if (rawUpdate.getSummarizeStatus() == SummarizeStatus.DONE
                 && updateSummaryRepository.existsByRawUpdateId(rawUpdateId)) {
@@ -47,8 +47,8 @@ class UpdateSummaryWriter {
         updateSummaryRepository.lockIssueAssignment();
         LocalDateTime summarizedAt = KoreanTime.now();
         rawUpdate.markSummarized();
-        updateSummaryRepository.save(
-                UpdateSummary.create(rawUpdate, title, content, summarizedAt, digestCalendar.issueDate(summarizedAt)));
+        updateSummaryRepository.save(UpdateSummary.create(rawUpdate, summary.title(), summary.content(),
+                summarizedAt, digestCalendar.issueDate(summarizedAt)));
     }
 
     @Transactional

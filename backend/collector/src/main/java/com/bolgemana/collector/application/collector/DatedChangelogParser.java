@@ -6,7 +6,6 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.springframework.http.MediaType;
-import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.time.LocalDate;
@@ -38,7 +37,7 @@ final class DatedChangelogParser {
             }
             LocalDate date = section.date();
             String anchor = section.anchor().isBlank() ? fallbackAnchor(tool.getSlug(), date) : section.anchor();
-            String source = UriComponentsBuilder.fromUri(page).fragment(anchor).build(true).toUriString();
+            String source = ChangelogLinks.sectionUrl(page, anchor);
             changelog.add(new ChangelogSection(date, tool.getDisplayName() + " · " + date, body, source));
         }
         return List.copyOf(changelog);
