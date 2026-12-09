@@ -10,10 +10,7 @@ public final class HashUtils {
     private HashUtils() {}
 
     public static String sha256(String title, String body) {
-        String source =
-                (title == null ? "" : title.trim()) +
-                "\n" +
-                (body == null ? "" : body.trim());
+        String source = trimmedOrEmpty(title) + "\n" + trimmedOrEmpty(body);
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(source.getBytes(StandardCharsets.UTF_8));
@@ -21,5 +18,9 @@ public final class HashUtils {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 not available", e);
         }
+    }
+
+    private static String trimmedOrEmpty(String value) {
+        return value == null ? "" : value.trim();
     }
 }

@@ -86,7 +86,7 @@ public class RawUpdate {
         summarizeStatus = SummarizeStatus.INPUT_TOO_LONG;
     }
 
-    public void resetSummarizing() {
+    public void markPendingForManualRetry() {
         if (summarizeStatus != SummarizeStatus.SUMMARIZING
                 && summarizeStatus != SummarizeStatus.INPUT_TOO_LONG
                 && summarizeStatus != SummarizeStatus.SAVE_FAILED) {

@@ -65,9 +65,13 @@ public class ReleaseNoteSummarizer implements UpdateSummarizer {
                     .formatted(inputTokens, maxInputTokens));
         }
 
-        ChatResponse response;
+        ChatResponse response = requestCompletion(userText);
+        return parseCompletion(response);
+    }
+
+    private ChatResponse requestCompletion(String userText) {
         try {
-            response = chatClient.prompt()
+            return chatClient.prompt()
                     .messages(new UserMessage(userText))
                     .call()
                     .chatResponse();
@@ -79,7 +83,9 @@ public class ReleaseNoteSummarizer implements UpdateSummarizer {
             }
             throw new SummarizeException(Reason.SUMMARY_REQUEST_FAILED, "OpenAI 요약 요청 실패 " + details, e);
         }
+    }
 
+    private SummarizeResult parseCompletion(ChatResponse response) {
         Generation generation = response == null ? null : response.getResult();
         if (generation == null) {
             throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "OpenAI 요약 응답이 없습니다.");

@@ -43,7 +43,7 @@ class HtmlChangelogCollectorTest {
             var url = URI.create("https://antigravity.google/docs/changelog/");
             given(client.get(url, null)).willReturn(ResponseEntity.ok().contentType(MediaType.TEXT_HTML)
                     .body(ChangelogFixture.ANTIGRAVITY_HTML));
-            List<CollectedUpdate> entries = new HtmlChangelogCollector(client, "")
+            List<CollectedUpdate> entries = new HtmlChangelogCollector(client, new CollectionStartDate(""))
                     .execute(tool("antigravity", "Antigravity", url)).updates();
             assertThat(entries).extracting(CollectedUpdate::externalId, CollectedUpdate::releaseVersion,
                             CollectedUpdate::publishedAt, CollectedUpdate::sourceUrl)
@@ -59,7 +59,7 @@ class HtmlChangelogCollectorTest {
             var url = URI.create("https://ai.google.dev/gemini-api/docs/changelog");
             given(client.get(url, null)).willReturn(ResponseEntity.ok().contentType(MediaType.valueOf("text/markdown"))
                     .body(ChangelogFixture.GEMINI_MARKDOWN));
-            UpdateCollectResult collected = new HtmlChangelogCollector(client, "2026-12-04")
+            UpdateCollectResult collected = new HtmlChangelogCollector(client, new CollectionStartDate("2026-12-04"))
                     .execute(tool("gemini-api", "Gemini API", url));
             assertThat(collected.changelogSections()).extracting(ChangelogSection::date, ChangelogSection::sourceUrl, ChangelogSection::body)
                     .containsExactly(
@@ -73,7 +73,7 @@ class HtmlChangelogCollectorTest {
             var url = URI.create("https://platform.claude.com/docs/en/release-notes/overview");
             given(client.get(url, null)).willReturn(ResponseEntity.ok().contentType(MediaType.TEXT_HTML)
                     .body(ChangelogFixture.CLAUDE_HTML));
-            List<ChangelogSection> entries = new HtmlChangelogCollector(client, "")
+            List<ChangelogSection> entries = new HtmlChangelogCollector(client, new CollectionStartDate(""))
                     .execute(tool("claude-platform", "Claude Platform", url)).changelogSections();
             assertThat(entries).extracting(ChangelogSection::date, ChangelogSection::body)
                     .containsExactly(tuple(DATE.toLocalDate(), "API feature released."),
@@ -85,7 +85,8 @@ class HtmlChangelogCollectorTest {
         void failsWhenNoEntriesCanBeParsed() {
             var url = URI.create("https://aistudio.google.com/docs/changelog");
             given(client.get(url, null)).willReturn(ResponseEntity.ok().body("Maintenance page"));
-            assertThatThrownBy(() -> new HtmlChangelogCollector(client, "").execute(tool("gemini-api", "Gemini API", url)))
+            assertThatThrownBy(() -> new HtmlChangelogCollector(client, new CollectionStartDate(""))
+                    .execute(tool("gemini-api", "Gemini API", url)))
                     .isInstanceOf(CollectException.class).hasMessageContaining("항목을 찾지 못했습니다");
         }
     }

@@ -51,7 +51,7 @@ class ToolUpdateWriter {
     private void saveChangelogChanges(Long toolId, List<ChangelogSection> sections, LocalDateTime collectedAt) {
         List<String> dates = sections.stream().map(section -> section.date().toString()).distinct().toList();
         List<RawUpdate> history = updates.findDatedChangelogHistory(toolId, dates);
-        List<RawUpdate> added = DatedChangelogChanges.detect(sections, history).stream()
+        List<RawUpdate> added = DatedChangelogChanges.findNewUpdates(sections, history).stream()
                 .map(update -> update.toRawUpdate(toolId, collectedAt))
                 .toList();
         updates.saveAll(added);

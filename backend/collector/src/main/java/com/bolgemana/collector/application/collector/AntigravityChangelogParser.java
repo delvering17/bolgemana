@@ -6,8 +6,10 @@ import org.jsoup.nodes.Element;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 final class AntigravityChangelogParser {
@@ -16,7 +18,7 @@ final class AntigravityChangelogParser {
     }
 
     static List<CollectedUpdate> parse(String html, URI page) {
-        var entries = new LinkedHashMap<String, CollectedUpdate>();
+        Map<String, CollectedUpdate> entries = new LinkedHashMap<>();
         for (Element row : Jsoup.parse(html, page.toString()).select("article.release-entry[id]")) {
             read(row, page).ifPresent(update -> entries.putIfAbsent(update.externalId(), update));
         }
@@ -26,8 +28,11 @@ final class AntigravityChangelogParser {
     private static Optional<CollectedUpdate> read(Element row, URI page) {
         Element date = row.selectFirst("time");
         Element headline = row.selectFirst(".rn-headline");
-        Element version = row.selectFirst("a.rn-version-tag[href]");
         if (date == null || headline == null) {
+            return Optional.empty();
+        }
+        Optional<LocalDate> publicationDate = ChangelogDate.parse(date.text());
+        if (publicationDate.isEmpty()) {
             return Optional.empty();
         }
 
@@ -38,14 +43,26 @@ final class AntigravityChangelogParser {
             return Optional.empty();
         }
 
+        String title = titleFor(row, headline.text());
+        Element versionLink = row.selectFirst("a.rn-version-tag[href]");
+        String version = null;
+        String source;
+        if (versionLink == null) {
+            source = UriComponentsBuilder.fromUri(page).fragment(row.id()).build(true).toUriString();
+        } else {
+            version = versionLink.text();
+            source = versionLink.absUrl("href");
+        }
+        return Optional.of(new CollectedUpdate(row.id(), title, version, String.join("\n", bodyLines),
+                source, publicationDate.orElseThrow().atStartOfDay()));
+    }
+
+    private static String titleFor(Element row, String headline) {
         Element panel = row.closest(".rn-panel");
-        Element product = panel == null ? null : panel.selectFirst(".rn-panel-heading");
-        String title = product == null ? headline.text() : product.text() + " · " + headline.text();
-        String source = version == null
-                ? UriComponentsBuilder.fromUri(page).fragment(row.id()).build(true).toUriString()
-                : version.absUrl("href");
-        return ChangelogDate.parse(date.text()).map(published ->
-                new CollectedUpdate(row.id(), title, version == null ? null : version.text(),
-                        String.join("\n", bodyLines), source, published.atStartOfDay()));
+        if (panel == null) {
+            return headline;
+        }
+        Element product = panel.selectFirst(".rn-panel-heading");
+        return product == null ? headline : product.text() + " · " + headline;
     }
 }

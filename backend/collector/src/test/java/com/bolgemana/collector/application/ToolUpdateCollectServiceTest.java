@@ -116,6 +116,32 @@ class ToolUpdateCollectServiceTest {
         }
 
         @Test
+        @DisplayName("이미 저장된 섹션 번호와 충돌하면 다음 번호로 저장한다")
+        void skipsAnOccupiedChangelogSectionNumber() {
+            URI uri = URI.create("https://ai.google.dev/gemini-api/docs/changelog");
+            LocalDateTime date = LocalDateTime.of(2026, 12, 4, 0, 0);
+            Tool tool = toolRepository.save(Tool.create("gemini-api", "Gemini API", SourceType.HTML_CHANGELOG, uri.toString(), date));
+            String title = "Gemini API · 2026-12-04";
+            String firstBody = "* **Caching change**. Updated caching behavior.";
+            String storedSectionBody = "* Previously collected addendum.";
+            CollectedUpdate firstUpdate = new CollectedUpdate("2026-12-04", title, null, firstBody, uri + "#12-04-2026", date);
+            CollectedUpdate storedSection = new CollectedUpdate("2026-12-04:section:2", title, null, storedSectionBody,
+                    uri + "#12-04-2026-previous", date);
+            rawUpdateRepository.saveAll(List.of(firstUpdate.toRawUpdate(tool.getId(), date), storedSection.toRawUpdate(tool.getId(), date)));
+            given(changelogClient.get(uri, null)).willReturn(ResponseEntity.ok()
+                    .contentType(MediaType.valueOf("text/markdown")).body(ChangelogFixture.GEMINI_MARKDOWN));
+
+            toolUpdateCollectService.collect();
+
+            assertThat(rawUpdateRepository.findAll()).extracting(RawUpdate::getExternalId, RawUpdate::getRawBody)
+                    .containsExactlyInAnyOrder(
+                            tuple("2026-12-04", firstBody),
+                            tuple("2026-12-04:section:2", storedSectionBody),
+                            tuple("2026-12-04:section:3", "* **API change**. Added a feature to the API."),
+                            tuple("2026-11-30", "* Historical change."));
+        }
+
+        @Test
         @DisplayName("지원하지 않는 도구와 HTTP 실패를 구분하고 나머지 변경 이력을 커밋한다")
         void isolatesSourceFailure(CapturedOutput output) {
             toolRepository.save(Tool.create("unconfigured", "미지원 도구", SourceType.HTML_CHANGELOG,
@@ -174,10 +200,9 @@ class ToolUpdateCollectServiceTest {
         @Test
         @DisplayName("활성화된 툴만 조회하여 업데이트를 수집 후 저장하고 Etag를 수정한다")
         void collect() {
-            // given
             Tool activeTool = ToolFixture.of("codex", "코덱스");
             toolRepository.save(activeTool);
-            Tool inactiveTool = ToolFixture.inactiveTool("antigravity", "안티그래비티");
+            Tool inactiveTool = ToolFixture.of("antigravity", "안티그래비티");
             inactiveTool.setInactive();
             toolRepository.save(inactiveTool);
 
@@ -190,10 +215,8 @@ class ToolUpdateCollectServiceTest {
                     .body(List.of(githubReleaseFixture));
             given(githubReleaseClient.getReleases(any(URI.class), nullable(String.class))).willReturn(responseEntity);
 
-            // when
             toolUpdateCollectService.collect();
 
-            // then
             List<RawUpdate> rawUpdateList = rawUpdateRepository.findAll();
             CollectedUpdate collectedUpdate = githubReleaseFixture.toCollectedUpdate();
 
@@ -214,20 +237,18 @@ class ToolUpdateCollectServiceTest {
             assertThat(tool.getEtag()).isNotEqualTo(activeTool.getEtag());
             assertThat(tool.getEtag()).isEqualTo(responseEntity.getHeaders().getETag());
         }
+
         @Test
         @DisplayName("업데이트가 수정되지 않았으면 아무것도 저장하지 않는다")
         void notModifiedThenNothingSaved() {
-            // given
             Tool tool = ToolFixture.of("codex", "코덱스");
             toolRepository.save(tool);
 
             ResponseEntity<List<GithubReleaseResponse>> responseEntity = ResponseEntity.status(HttpStatus.NOT_MODIFIED).build();
             given(githubReleaseClient.getReleases(any(URI.class), nullable(String.class))).willReturn(responseEntity);
 
-            // when
             toolUpdateCollectService.collect();
 
-            // then
             List<RawUpdate> rawUpdateList = rawUpdateRepository.findAll();
             assertThat(rawUpdateList).isEmpty();
         }
@@ -235,7 +256,6 @@ class ToolUpdateCollectServiceTest {
         @Test
         @DisplayName("이미 저장된 업데이트가 수집되면 제외하고 저장한다.")
         void exceptDuplicateUpdateAndSave() {
-            // given
             Tool activeTool = ToolFixture.of("codex", "코덱스");
             toolRepository.save(activeTool);
 
@@ -251,10 +271,8 @@ class ToolUpdateCollectServiceTest {
                     ));
             given(githubReleaseClient.getReleases(any(URI.class), nullable(String.class))).willReturn(responseEntity);
 
-            // when
             toolUpdateCollectService.collect();
 
-            // then
             List<RawUpdate> rawUpdateList = rawUpdateRepository.findAll();
             CollectedUpdate existedCollectedUpdate = existedUpdate.toCollectedUpdate();
             CollectedUpdate newCollectedUpdate = newUpdate.toCollectedUpdate();

@@ -16,18 +16,4 @@ public final class ToolFixture {
                 LocalDateTime.now()
         );
     }
-
-    public static Tool inactiveTool(String slug, String displayName) {
-        Tool tool = Tool.create(
-                slug,
-                displayName,
-                SourceType.GITHUB_RELEASES,
-                "https://api.github.com/repos/openai/codex/releases",
-                LocalDateTime.now()
-        );
-        tool.setInactive();
-        return tool;
-    }
-
-
 }

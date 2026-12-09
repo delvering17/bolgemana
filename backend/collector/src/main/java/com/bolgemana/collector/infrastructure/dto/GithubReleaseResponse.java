@@ -17,11 +17,12 @@ public record GithubReleaseResponse(
         boolean prerelease
 ) {
     public CollectedUpdate toCollectedUpdate() {
+        String title = name == null || name.isBlank() ? tagName : name;
         return new CollectedUpdate(
                 String.valueOf(id),
-                resolvedTitle(),
+                title,
                 tagName,
-                resolvedBody(),
+                body == null ? "" : body,
                 htmlUrl,
                 publishedAt != null ? KoreanTime.at(publishedAt) : null
         );
@@ -29,13 +30,5 @@ public record GithubReleaseResponse(
 
     public boolean isOfficial() {
         return !draft && !prerelease;
-    }
-
-    public String resolvedTitle() {
-        return (name != null && !name.isBlank()) ? name : tagName;
-    }
-
-    public String resolvedBody() {
-        return body != null ? body : "";
     }
 }

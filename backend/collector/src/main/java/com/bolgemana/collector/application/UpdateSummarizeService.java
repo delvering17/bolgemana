@@ -43,7 +43,7 @@ public class UpdateSummarizeService {
         int skipped = 0;
         int failed = 0;
         for (Long rawUpdateId : rawUpdateRepository.findIdsToSummarize(RawUpdate.MAX_SUMMARIZE_FAILURES)) {
-            switch (summarizeBy(rawUpdateId)) {
+            switch (claimAndSummarize(rawUpdateId)) {
                 case COMPLETED -> completed++;
                 case NOT_CLAIMED -> skipped++;
                 case FAILED, SAVE_FAILED, INPUT_TOO_LONG -> failed++;
@@ -57,10 +57,10 @@ public class UpdateSummarizeService {
     @Transactional(propagation = Propagation.NEVER)
     public SummaryOutcome retry(Long rawUpdateId) {
         updateSummaryWriter.resetForManualRetry(rawUpdateId);
-        return summarizeBy(rawUpdateId);
+        return claimAndSummarize(rawUpdateId);
     }
 
-    private SummaryOutcome summarizeBy(Long rawUpdateId) {
+    private SummaryOutcome claimAndSummarize(Long rawUpdateId) {
         RawUpdate rawUpdate;
         try {
             rawUpdate = updateSummaryWriter.claim(rawUpdateId).orElse(null);
@@ -80,7 +80,7 @@ public class UpdateSummarizeService {
         }
 
         try {
-            saveSummary(rawUpdateId, result);
+            saveSummaryWithRetry(rawUpdateId, result);
             return SummaryOutcome.COMPLETED;
         } catch (RuntimeException e) {
             recordSaveFailure(rawUpdate, e);
@@ -88,7 +88,7 @@ public class UpdateSummarizeService {
         }
     }
 
-    private void saveSummary(Long rawUpdateId, SummarizeResult result) {
+    private void saveSummaryWithRetry(Long rawUpdateId, SummarizeResult result) {
         try {
             updateSummaryWriter.save(rawUpdateId, result.title(), result.content());
         } catch (TransientDataAccessException | CannotCreateTransactionException firstFailure) {
@@ -111,21 +111,29 @@ public class UpdateSummarizeService {
         if (result == null || result.content() == null) {
             throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 응답에 본문 필드가 없습니다.");
         }
-        String content = result.content().isBlank() ? "" : result.content();
-        String title = content.isEmpty() ? rawUpdate.getRawTitle() : result.title();
+        String content = result.content();
+        String title = result.title();
+        if (content.isBlank()) {
+            content = "";
+            title = rawUpdate.getRawTitle();
+        }
+        validateTitle(title, !content.isEmpty());
+        if (content.getBytes(StandardCharsets.UTF_8).length > UpdateSummary.CONTENT_MAX_BYTES) {
+            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 본문이 저장 가능한 바이트 수를 초과했습니다.");
+        }
+        return new SummarizeResult(title, content);
+    }
+
+    private static void validateTitle(String title, boolean hasContent) {
         if (title == null || title.isBlank()) {
             throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 응답에 제목이 없습니다.");
         }
-        if (!content.isEmpty() && (title.contains("\n") || title.contains("\r"))) {
+        if (hasContent && (title.contains("\n") || title.contains("\r"))) {
             throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 제목은 한 줄이어야 합니다.");
         }
         if (title.codePointCount(0, title.length()) > UpdateSummary.TITLE_MAX_LENGTH) {
             throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 제목이 저장 가능한 글자 수를 초과했습니다.");
         }
-        if (content.getBytes(StandardCharsets.UTF_8).length > UpdateSummary.CONTENT_MAX_BYTES) {
-            throw new SummarizeException(Reason.SUMMARY_RESPONSE_INVALID, "요약 본문이 저장 가능한 바이트 수를 초과했습니다.");
-        }
-        return new SummarizeResult(title, content);
     }
 
     private void recordSaveFailure(RawUpdate rawUpdate, RuntimeException cause) {

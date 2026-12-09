@@ -68,7 +68,7 @@ class UpdateSummaryWriter {
 
     @Transactional
     public void resetForManualRetry(Long rawUpdateId) {
-        findByIdForUpdate(rawUpdateId).resetSummarizing();
+        findByIdForUpdate(rawUpdateId).markPendingForManualRetry();
     }
 
     private RawUpdate findByIdForUpdate(Long rawUpdateId) {
