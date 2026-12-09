@@ -50,24 +50,28 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   }
 
   if (!response.ok) {
-    const problem: unknown = await response.json().catch(() => null)
-    if (!isRecord(problem)) {
-      throw new ApiError(requestFailed, { status: response.status })
-    }
-
-    const fields: FieldErrors = {}
-    if (isRecord(problem.fieldErrors)) {
-      const { email, toolIds } = problem.fieldErrors
-      if (typeof email === 'string') fields.email = email
-      if (typeof toolIds === 'string') fields.toolIds = toolIds
-    }
-    throw new ApiError(
-      typeof problem.detail === 'string' ? problem.detail : requestFailed,
-      { code: typeof problem.code === 'string' ? problem.code : undefined, status: response.status, fieldErrors: fields },
-    )
+    throw await readApiError(response)
   }
 
   return response
+}
+
+async function readApiError(response: Response): Promise<ApiError> {
+  const problem: unknown = await response.json().catch(() => null)
+  if (!isRecord(problem)) {
+    return new ApiError(requestFailed, { status: response.status })
+  }
+
+  const fields: FieldErrors = {}
+  if (isRecord(problem.fieldErrors)) {
+    const { email, toolIds } = problem.fieldErrors
+    if (typeof email === 'string') fields.email = email
+    if (typeof toolIds === 'string') fields.toolIds = toolIds
+  }
+  return new ApiError(
+    typeof problem.detail === 'string' ? problem.detail : requestFailed,
+    { code: typeof problem.code === 'string' ? problem.code : undefined, status: response.status, fieldErrors: fields },
+  )
 }
 
 async function read<T>(path: string, signal?: AbortSignal): Promise<T> {

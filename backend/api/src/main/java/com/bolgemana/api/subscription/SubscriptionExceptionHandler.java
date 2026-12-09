@@ -14,6 +14,7 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestControllerAdvice
@@ -34,19 +35,23 @@ class SubscriptionExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,
                                                                    HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        Map<String, String> fieldErrors = new LinkedHashMap<>();
-        for (FieldError error : exception.getBindingResult().getFieldErrors()) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, "입력 항목을 확인해 주세요.");
+        problem.setProperty("code", "VALIDATION_FAILED");
+        problem.setProperty("fieldErrors", firstMessageByFormField(exception.getBindingResult().getFieldErrors()));
+        return handleExceptionInternal(exception, problem, headers, status, request);
+    }
+
+    private static Map<String, String> firstMessageByFormField(List<FieldError> errors) {
+        Map<String, String> messages = new LinkedHashMap<>();
+        for (FieldError error : errors) {
             String field = error.getField();
             int index = field.indexOf('[');
             String message = error.getDefaultMessage();
             if (message != null) {
-                fieldErrors.putIfAbsent(index < 0 ? field : field.substring(0, index), message);
+                messages.putIfAbsent(index < 0 ? field : field.substring(0, index), message);
             }
         }
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, "입력 항목을 확인해 주세요.");
-        problem.setProperty("code", "VALIDATION_FAILED");
-        problem.setProperty("fieldErrors", fieldErrors);
-        return handleExceptionInternal(exception, problem, headers, status, request);
+        return messages;
     }
 
     @Override

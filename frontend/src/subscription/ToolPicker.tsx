@@ -19,6 +19,11 @@ export function ToolPicker({ tools, selected, onChange, disabled, error }: {
 }) {
   const errorId = useId()
 
+  function changeSelection(toolId: number, checked: boolean) {
+    const nextSelection = checked ? [...selected, toolId] : selected.filter(id => id !== toolId)
+    onChange(nextSelection)
+  }
+
   return (
     <fieldset disabled={disabled} className="tool-picker" aria-describedby={error ? errorId : undefined}>
       <legend>받아볼 도구</legend>
@@ -37,9 +42,7 @@ export function ToolPicker({ tools, selected, onChange, disabled, error }: {
                 checked={selected.includes(tool.id)}
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? errorId : undefined}
-                onChange={event => onChange(event.target.checked
-                  ? [...selected, tool.id]
-                  : selected.filter(id => id !== tool.id))}
+                onChange={event => changeSelection(tool.id, event.target.checked)}
               />
             </label>
           )
