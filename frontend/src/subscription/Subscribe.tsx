@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { api } from '../api'
 import type { Tool } from '../api'
-import { useResource, useSubmission } from './requestState'
+import { useResource } from './requestState'
 import { NewsletterArt, PageLoading, Success } from './SubscriptionLayout'
-import { ToolPicker, useToolSelection } from './ToolPicker'
+import { ToolPicker } from './ToolPicker'
+import { useToolSelectionForm } from './useToolSelectionForm'
 
 export function Subscribe() {
   return (
@@ -52,21 +52,15 @@ function SignupPanel() {
 
 function SignupForm({ tools }: { tools: Tool[] }) {
   const [email, setEmail] = useState('')
-  const selection = useToolSelection([])
-  const submission = useSubmission()
+  const trimmedEmail = email.trim()
+  const { picker, onSubmit, submission } = useToolSelectionForm([], ids => api.subscribe(trimmedEmail, ids))
   const emailError = submission.error?.fieldErrors.email
   const toolError = submission.error?.fieldErrors.toolIds
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!selection.validate(event.currentTarget)) return
-    void submission.submit(() => api.subscribe(email.trim(), selection.selected))
-  }
 
   if (submission.succeeded) {
     return (
       <Success title="인증 메일을 보냈어요">
-        <strong>{email.trim()}</strong>에서 인증 링크를 확인해 주세요.
+        <strong>{trimmedEmail}</strong>에서 인증 링크를 확인해 주세요.
       </Success>
     )
   }
@@ -74,13 +68,8 @@ function SignupForm({ tools }: { tools: Tool[] }) {
   return (
     <>
       <h2 className="display-title">뉴스레터 구독</h2>
-      <form className="form" onSubmit={submit}>
-        <ToolPicker tools={tools} selected={selection.selected} disabled={submission.busy}
-          error={toolError ?? selection.error}
-          onChange={ids => {
-            selection.change(ids)
-            submission.reset()
-          }} />
+      <form className="form" onSubmit={onSubmit}>
+        <ToolPicker tools={tools} {...picker} />
         <label className="email-field">
           <span>이메일 주소</span>
           <input required type="email" name="email" autoComplete="email" placeholder="email@example.com"

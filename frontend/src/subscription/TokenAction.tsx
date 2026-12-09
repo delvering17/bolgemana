@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react'
 import { api } from '../api'
+import { withToken } from './tokenLink'
 import { useSubmission } from './requestState'
 import { NewsletterArt, Success } from './SubscriptionLayout'
 
@@ -74,7 +75,7 @@ function TokenActionPanel({ token, action }: TokenActionProps) {
         </form>
       )}
       {action === 'unsubscribe' && !linkError && (
-        <a className="text-link" href={`/manage?${new URLSearchParams({ token })}`}>구독 설정으로 돌아가기</a>
+        <a className="text-link" href={withToken('/manage', token)}>구독 설정으로 돌아가기</a>
       )}
     </>
   )

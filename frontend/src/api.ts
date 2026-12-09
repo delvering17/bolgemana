@@ -1,3 +1,5 @@
+import { withToken } from './subscription/tokenLink'
+
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 const requestFailed = '처리하지 못했어요. 잠시 후 다시 시도해 주세요.'
 
@@ -84,7 +86,7 @@ async function write(path: string, init: RequestInit): Promise<void> {
 }
 
 function tokenPath(action: 'verify' | 'manage' | 'unsubscribe', token: string): string {
-  return `/api/subscriptions/${action}?${new URLSearchParams({ token })}`
+  return withToken(`/api/subscriptions/${action}`, token)
 }
 
 function json(method: 'POST' | 'PUT', body: object): RequestInit {

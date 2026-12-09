@@ -1,10 +1,11 @@
 import { useCallback } from 'react'
-import type { FormEvent } from 'react'
 import { api } from '../api'
+import { withToken } from './tokenLink'
 import type { ApiError, Settings, Tool } from '../api'
-import { useResource, useSubmission } from './requestState'
+import { useResource } from './requestState'
 import { PageLoading } from './SubscriptionLayout'
-import { ToolPicker, useToolSelection } from './ToolPicker'
+import { ToolPicker } from './ToolPicker'
+import { useToolSelectionForm } from './useToolSelectionForm'
 
 export function Manage({ token }: { token: string }) {
   const load = useCallback(
@@ -58,7 +59,7 @@ function ManageForm({ settings, tools, token }: { settings: Settings; tools: Too
           <span className="account-status" data-status={settings.status}>{statusLabels[settings.status]}</span>
         </div>
         {settings.status !== 'UNSUBSCRIBED' && (
-          <a className="text-link unsubscribe-link" href={`/unsubscribe?${new URLSearchParams({ token })}`}>수신거부</a>
+          <a className="text-link unsubscribe-link" href={withToken('/unsubscribe', token)}>수신거부</a>
         )}
       </section>
 
@@ -70,15 +71,11 @@ function ManageForm({ settings, tools, token }: { settings: Settings; tools: Too
 }
 
 function ToolSelectionForm({ settings, tools, token }: { settings: Settings; tools: Tool[]; token: string }) {
-  const selection = useToolSelection(() => settings.toolIds.filter(id => tools.some(tool => tool.id === id)))
-  const submission = useSubmission()
+  const { picker, onSubmit, submission } = useToolSelectionForm(
+    () => settings.toolIds.filter(id => tools.some(tool => tool.id === id)),
+    ids => api.update(token, ids),
+  )
   const toolError = submission.error?.fieldErrors.toolIds
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!selection.validate(event.currentTarget)) return
-    void submission.submit(() => api.update(token, selection.selected))
-  }
 
   if (settings.status === 'UNSUBSCRIBED') {
     return (
@@ -94,14 +91,9 @@ function ToolSelectionForm({ settings, tools, token }: { settings: Settings; too
       {settings.status === 'PENDING' && (
         <p className="feedback">구독을 시작하려면 먼저 이메일을 인증해 주세요.</p>
       )}
-      <form className="form" onSubmit={submit}>
+      <form className="form" onSubmit={onSubmit}>
         {tools.length > 0 ? (
-          <ToolPicker tools={tools} selected={selection.selected} disabled={submission.busy}
-            error={toolError ?? selection.error}
-            onChange={ids => {
-              selection.change(ids)
-              submission.reset()
-            }} />
+          <ToolPicker tools={tools} {...picker} />
         ) : <p className="field-hint">지금 선택할 수 있는 도구가 없어요.</p>}
         {submission.error && !toolError && <p role="alert" className="feedback feedback--error">{submission.error.message}</p>}
         {submission.succeeded && <p role="status" className="feedback feedback--success">구독 설정을 저장했어요.</p>}

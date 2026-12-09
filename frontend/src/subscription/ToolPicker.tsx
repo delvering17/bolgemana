@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import type { Tool } from '../api'
 
 const toolLogos = new Map([
@@ -51,24 +51,4 @@ export function ToolPicker({ tools, selected, onChange, disabled, error }: {
       {error && <p className="field-error" id={errorId} role="alert">{error}</p>}
     </fieldset>
   )
-}
-
-export function useToolSelection(initialSelection: number[] | (() => number[])) {
-  const [selected, setSelected] = useState(initialSelection)
-  const [invalid, setInvalid] = useState(false)
-
-  function change(ids: number[]) {
-    setSelected(ids)
-    setInvalid(false)
-  }
-
-  function validate(form: HTMLFormElement) {
-    if (selected.length > 0) return true
-
-    setInvalid(true)
-    form.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus()
-    return false
-  }
-
-  return { selected, error: invalid ? '받아볼 도구를 한 개 이상 선택해 주세요.' : undefined, change, validate }
 }
