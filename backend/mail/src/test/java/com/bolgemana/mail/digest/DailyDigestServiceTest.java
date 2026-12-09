@@ -1,6 +1,8 @@
 package com.bolgemana.mail.digest;
 
 import com.bolgemana.domain.*;
+import com.bolgemana.mail.support.fixture.SmtpServerFixture;
+import com.bolgemana.mail.support.fixture.SmtpServerFixture.Failure;
 import com.bolgemana.time.DigestCalendar;
 import com.bolgemana.time.KoreanTime;
 import jakarta.mail.Session;
@@ -11,6 +13,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,6 +23,7 @@ import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -27,6 +33,7 @@ import java.net.ConnectException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -242,7 +249,8 @@ class DailyDigestServiceTest {
             saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
             SocketConnectException socketError = new SocketConnectException("Connection refused",
                     new ConnectException("Connection refused"), "smtp.example.test", 25, 5000);
-            doThrow(new MailSendException("Connection failed", new MailConnectException(socketError)))
+            MailConnectException cause = new MailConnectException(socketError);
+            doThrow(new MailSendException("Connection failed", cause, Map.of(new Object(), cause)))
                     .doNothing().when(smtp).send(any(MimeMessagePreparator.class));
 
             assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 0, 1, List.of()));
@@ -253,16 +261,44 @@ class DailyDigestServiceTest {
             verify(smtp, times(2)).send(any(MimeMessagePreparator.class));
         }
 
-        @Test
+        @ParameterizedTest
+        @CsvSource({
+                "GREETING, DIGEST_SMTP_CONNECTION_FAILED",
+                "RECIPIENT, DIGEST_SMTP_REJECTED",
+                "DATA_REJECTED, DIGEST_SMTP_REJECTED"
+        })
+        @DisplayName("SMTP 서버가 메시지를 받지 않았음이 명확하면 실패로 기록하고 다시 시도한다")
+        void retriesRejectedSubmission(Failure failure, String errorCode) throws Exception {
+            Subscriber subscriber = addSubscriber("rejected", codex);
+            saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+
+            try (SmtpServerFixture server = new SmtpServerFixture(failure)) {
+                submitFirstMessageTo(server);
+                assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(0, 0, 1, List.of()));
+                server.awaitExchange();
+            }
+
+            assertThat(deliveries.findBySubscriberIdAndDigestDate(subscriber.getId(), DIGEST_DATE)).get()
+                    .extracting(DailyMailDelivery::getStatus, DailyMailDelivery::getLastError)
+                    .containsExactly(DeliveryStatus.FAILED, errorCode + " (MailSendException)");
+            assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 0, 0, List.of()));
+            verify(smtp, times(2)).send(any(MimeMessagePreparator.class));
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = Failure.class, names = {"DATA_REPLY_LOST", "QUIT_TIMEOUT"})
         @DisplayName("SMTP 수락 여부가 불명확하면 발송 이력을 유지하고 재발송하지 않는다")
-        void keepsUnconfirmedDeliveryWhenSmtpThrows() {
+        void keepsUnconfirmedDeliveryWhenSmtpThrows(Failure failure) throws Exception {
             Subscriber first = addSubscriber("first", codex);
             addSubscriber("second", codex);
             saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
-            doThrow(new MailSendException("Failed to close server connection after message sending"))
-                    .doNothing().when(smtp).send(any(MimeMessagePreparator.class));
 
-            DigestSendSummary result = digest.sendFor(DIGEST_DATE);
+            DigestSendSummary result;
+            try (SmtpServerFixture server = new SmtpServerFixture(failure)) {
+                submitFirstMessageTo(server);
+                result = digest.sendFor(DIGEST_DATE);
+                server.awaitExchange();
+            }
             DailyMailDelivery delivery = deliveries.findBySubscriberIdAndDigestDate(first.getId(), DIGEST_DATE).orElseThrow();
             assertThat(delivery.getStatus()).isEqualTo(DeliveryStatus.PENDING);
             assertThat(result).isEqualTo(new DigestSendSummary(1, 0, 0, List.of(delivery.getId())));
@@ -369,6 +405,15 @@ class DailyDigestServiceTest {
             assertThat(digest.sendFor(DIGEST_DATE)).isEqualTo(new DigestSendSummary(1, 1, 0, List.of()));
             verify(smtp).send(any(MimeMessagePreparator.class));
         }
+    }
+
+    private void submitFirstMessageTo(SmtpServerFixture server) {
+        JavaMailSenderImpl sender = server.mailSender();
+        doAnswer(invocation -> {
+            MimeMessagePreparator message = invocation.getArgument(0);
+            sender.send(message);
+            return null;
+        }).doNothing().when(smtp).send(any(MimeMessagePreparator.class));
     }
 
     private Tool saveTool(String slug, String name) {
