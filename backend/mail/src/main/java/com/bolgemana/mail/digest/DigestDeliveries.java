@@ -30,8 +30,7 @@ public class DigestDeliveries {
 
     @Transactional
     Optional<Reservation> reserve(Long subscriberId, LocalDate date) {
-        Subscriber subscriber = subscribers.findByIdForUpdate(subscriberId).orElse(null);
-        if (subscriber == null || subscriber.getStatus() != SubscriberStatus.ACTIVE) {
+        if (lockActiveSubscriber(subscriberId).isEmpty()) {
             return Optional.empty();
         }
 
@@ -57,8 +56,8 @@ public class DigestDeliveries {
 
     @Transactional
     Optional<DigestEmail> startSending(Long subscriberId, Long deliveryId) {
-        Subscriber subscriber = subscribers.findByIdForUpdate(subscriberId).orElse(null);
-        if (subscriber == null || subscriber.getStatus() != SubscriberStatus.ACTIVE) {
+        Subscriber subscriber = lockActiveSubscriber(subscriberId).orElse(null);
+        if (subscriber == null) {
             return Optional.empty();
         }
 
@@ -98,6 +97,11 @@ public class DigestDeliveries {
         } else {
             delivery.failed("SMTP에서 수락되지 않은 것으로 확인됨");
         }
+    }
+
+    private Optional<Subscriber> lockActiveSubscriber(Long subscriberId) {
+        return subscribers.findByIdForUpdate(subscriberId)
+                .filter(subscriber -> subscriber.getStatus() == SubscriberStatus.ACTIVE);
     }
 
     private DailyMailDelivery deliveryForUpdate(Long id) {

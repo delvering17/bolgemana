@@ -3,15 +3,8 @@ package com.bolgemana.mail.digest;
 import com.bolgemana.mail.digest.DigestDeliveries.Reservation;
 import com.bolgemana.mail.digest.DigestDeliveries.DigestEmail;
 import com.bolgemana.mail.digest.DigestDeliveryException.Stage;
-import org.eclipse.angus.mail.util.MailConnectException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.mail.MailAuthenticationException;
-import org.springframework.mail.MailParseException;
-import org.springframework.mail.MailPreparationException;
-import org.springframework.mail.MailSendException;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -25,15 +18,12 @@ public class DailyDigestService {
 
     private final DigestContentReader contentReader;
     private final DigestDeliveries deliveries;
-    private final DigestMail digestMail;
-    private final JavaMailSender smtp;
+    private final DigestSmtpSender sender;
 
-    DailyDigestService(DigestContentReader contentReader, DigestDeliveries deliveries, DigestMail digestMail,
-                       JavaMailSender smtp) {
+    DailyDigestService(DigestContentReader contentReader, DigestDeliveries deliveries, DigestSmtpSender sender) {
         this.contentReader = contentReader;
         this.deliveries = deliveries;
-        this.digestMail = digestMail;
-        this.smtp = smtp;
+        this.sender = sender;
     }
 
     public DigestSendSummary sendFor(LocalDate date) {
@@ -55,12 +45,10 @@ public class DailyDigestService {
                     skipped++;
                     continue;
                 }
-                DigestEmail email = emailToSend.orElseThrow();
-                submitToSmtp(email, date);
-                recordSent(email.deliveryId());
+                sendAndRecord(emailToSend.orElseThrow(), date);
                 sent++;
             } catch (DigestDeliveryException e) {
-                if (e.stage() != Stage.SMTP_CONFIRMATION) {
+                if (!e.acceptanceUnknown()) {
                     failed++;
                 }
                 log.warn("[다이제스트] 발송 처리 deliveryId={}, date={}, reason={}", e.deliveryId(), date, e.diagnostic());
@@ -77,48 +65,32 @@ public class DailyDigestService {
         return new DigestSendSummary(sent, skipped, failed, unconfirmedIds);
     }
 
-    private void submitToSmtp(DigestEmail email, LocalDate date) {
-        Long deliveryId = email.deliveryId();
-        MimeMessagePreparator message;
+    private void sendAndRecord(DigestEmail email, LocalDate date) {
         try {
-            message = digestMail.prepare(date, email.recipient(), email.manageToken(), email.content().toolUpdates());
-        } catch (RuntimeException e) {
-            throw recordFailure(deliveryId, Stage.MESSAGE_PREPARATION, e);
-        }
-
-        try {
-            smtp.send(message);
-        } catch (MailParseException | MailPreparationException e) {
-            throw recordFailure(deliveryId, Stage.MESSAGE_PREPARATION, e);
-        } catch (MailAuthenticationException e) {
-            throw recordFailure(deliveryId, Stage.SMTP_AUTHENTICATION, e);
-        } catch (RuntimeException e) {
-            if (e instanceof MailSendException sendFailure && sendFailure.getCause() instanceof MailConnectException) {
-                throw recordFailure(deliveryId, Stage.SMTP_CONNECTION, e);
+            sender.submit(email, date);
+        } catch (DigestDeliveryException failure) {
+            if (!failure.acceptanceUnknown()) {
+                recordFailure(failure);
             }
-            // SMTP는 메시지를 수락한 뒤에도 연결 종료 과정에서 예외를 반환할 수 있다.
-            throw new DigestDeliveryException(deliveryId, Stage.SMTP_CONFIRMATION, e);
+            throw failure;
         }
-    }
 
-    private void recordSent(Long deliveryId) {
         try {
-            deliveries.sent(deliveryId);
+            deliveries.sent(email.deliveryId());
         } catch (RuntimeException e) {
-            throw new DigestDeliveryException(deliveryId, Stage.RESULT_WRITE, e);
+            throw new DigestDeliveryException(email.deliveryId(), Stage.RESULT_WRITE, e);
         }
     }
 
-    private DigestDeliveryException recordFailure(Long deliveryId, Stage stage, RuntimeException cause) {
-        DigestDeliveryException failure = new DigestDeliveryException(deliveryId, stage, cause);
+    private void recordFailure(DigestDeliveryException failure) {
+        Long deliveryId = failure.deliveryId();
         try {
             deliveries.failed(deliveryId, failure.diagnostic());
-            return failure;
         } catch (RuntimeException e) {
             log.warn("[다이제스트] 발송 실패 결과 기록 불가 deliveryId={}, reason={}", deliveryId, failure.diagnostic());
             DigestDeliveryException writeFailure = new DigestDeliveryException(deliveryId, Stage.RESULT_WRITE, e);
             writeFailure.addSuppressed(failure);
-            return writeFailure;
+            throw writeFailure;
         }
     }
 }

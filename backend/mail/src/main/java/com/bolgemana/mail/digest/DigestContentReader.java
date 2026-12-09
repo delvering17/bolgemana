@@ -5,7 +5,6 @@ import com.bolgemana.domain.Tool;
 import com.bolgemana.domain.ToolRepository;
 import com.bolgemana.domain.UpdateSummary;
 import com.bolgemana.domain.UpdateSummaryRepository;
-import com.bolgemana.mail.digest.DigestToolUpdates.DigestUpdate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,13 +49,9 @@ class DigestContentReader {
         List<DigestToolUpdates> toolUpdates = new ArrayList<>();
         for (Map.Entry<Long, List<UpdateSummary>> entry : updatesByTool.entrySet()) {
             Tool tool = toolsById.get(entry.getKey());
-            if (tool == null) {
-                continue;
+            if (tool != null) {
+                toolUpdates.add(DigestToolUpdates.from(tool, entry.getValue()));
             }
-            List<DigestUpdate> updates = entry.getValue().stream()
-                    .map(summary -> new DigestUpdate(summary.getId(), summary.getTitle(), summary.getContent(), summary.getSourceUrl()))
-                    .toList();
-            toolUpdates.add(new DigestToolUpdates(tool.getDisplayName(), updates));
         }
         return new DigestContent(toolUpdates);
     }

@@ -12,6 +12,8 @@ import java.util.List;
 @Table(name = "daily_mail_deliveries")
 public class DailyMailDelivery {
 
+    private static final List<DeliveryStatus> RESERVABLE_STATUSES = List.of(DeliveryStatus.RESERVED, DeliveryStatus.FAILED);
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -48,9 +50,9 @@ public class DailyMailDelivery {
     }
 
     public void reserve(List<Long> summaryIds) {
-        if (status != DeliveryStatus.RESERVED && status != DeliveryStatus.FAILED) {
-            throw new IllegalStateException("다시 예약할 수 없는 발송입니다. deliveryId=%s, currentStatus=%s, allowedStatuses=[%s, %s]"
-                    .formatted(id, status, DeliveryStatus.RESERVED, DeliveryStatus.FAILED));
+        if (status == null || !RESERVABLE_STATUSES.contains(status)) {
+            throw new IllegalStateException("다시 예약할 수 없는 발송입니다. deliveryId=%s, currentStatus=%s, allowedStatuses=%s"
+                    .formatted(id, status, RESERVABLE_STATUSES));
         }
         status = DeliveryStatus.RESERVED;
         this.summaryIds = List.copyOf(summaryIds);

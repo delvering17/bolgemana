@@ -31,8 +31,8 @@ final class DigestDeliveryException extends BaseException {
         return deliveryId;
     }
 
-    Stage stage() {
-        return stage;
+    boolean acceptanceUnknown() {
+        return stage == Stage.SMTP_CONFIRMATION;
     }
 
     String diagnostic() {

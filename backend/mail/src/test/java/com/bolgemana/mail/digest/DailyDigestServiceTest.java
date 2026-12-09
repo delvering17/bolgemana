@@ -316,6 +316,21 @@ class DailyDigestServiceTest {
         }
 
         @Test
+        @DisplayName("예약 후 수신거부한 구독자는 SMTP 발송을 시작하지 않는다")
+        void skipsSubscriberWhoUnsubscribedAfterReservation() {
+            Subscriber subscriber = addSubscriber("unsubscribe-after-reservation", codex);
+            saveUpdate(codex, "신규 기능", "- 변경 사항", KST_MIDNIGHT);
+            Long deliveryId = digestDeliveries.reserve(subscriber.getId(), DIGEST_DATE).orElseThrow().deliveryId();
+
+            subscriber.unsubscribe(KST_MIDNIGHT);
+            subscribers.save(subscriber);
+
+            assertThat(digestDeliveries.startSending(subscriber.getId(), deliveryId)).isEmpty();
+            assertThat(deliveries.findById(deliveryId)).get()
+                    .extracting(DailyMailDelivery::getStatus).isEqualTo(DeliveryStatus.RESERVED);
+        }
+
+        @Test
         @DisplayName("예약 후 바뀐 도구 선택으로 발송 본문과 요약 ID를 확정한다")
         void refreshesSelectionBeforeSending() {
             Subscriber subscriber = addSubscriber("changed-selection", codex);

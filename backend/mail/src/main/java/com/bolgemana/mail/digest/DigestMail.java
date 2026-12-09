@@ -1,5 +1,6 @@
 package com.bolgemana.mail.digest;
 
+import com.bolgemana.mail.digest.DigestDeliveries.DigestEmail;
 import com.bolgemana.mail.digest.DigestToolUpdates.DigestUpdate;
 import com.bolgemana.notification.HtmlMailSender;
 import com.bolgemana.notification.SubscriptionLinks;
@@ -22,13 +23,13 @@ class DigestMail {
         this.links = links;
     }
 
-    MimeMessagePreparator prepare(LocalDate date, String email, String manageToken, List<DigestToolUpdates> updates) {
-        List<ToolSection> sections = updates.stream().map(ToolSection::from).toList();
-        return mail.prepare(email, "볼게많아 · " + date + " 업데이트", "daily-digest", Map.of(
+    MimeMessagePreparator prepare(LocalDate date, DigestEmail email) {
+        List<ToolSection> sections = email.content().toolUpdates().stream().map(ToolSection::from).toList();
+        return mail.prepare(email.recipient(), "볼게많아 · " + date + " 업데이트", "daily-digest", Map.of(
                 "date", date,
                 "sections", sections,
-                "manageUrl", links.manage(manageToken),
-                "unsubscribeUrl", links.unsubscribe(manageToken)));
+                "manageUrl", links.manage(email.manageToken()),
+                "unsubscribeUrl", links.unsubscribe(email.manageToken())));
     }
 
     record ToolSection(String toolName, List<UpdateEntry> entries) {
