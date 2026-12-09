@@ -1,7 +1,6 @@
 package com.bolgemana.api.subscription;
 
 import com.bolgemana.support.error.BaseException;
-import org.springframework.http.HttpStatus;
 
 class SubscriptionException extends BaseException {
 
@@ -16,7 +15,7 @@ class SubscriptionException extends BaseException {
         this.error = error;
     }
 
-    HttpStatus status() {
-        return error.status();
+    SubscriptionError error() {
+        return error;
     }
 }

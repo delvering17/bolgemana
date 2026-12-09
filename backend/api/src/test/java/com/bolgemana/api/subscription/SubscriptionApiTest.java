@@ -122,7 +122,8 @@ class SubscriptionApiTest {
                     .andExpect(jsonPath("$.status").value("ACTIVE"))
                     .andExpect(jsonPath("$.toolIds[0]").value(codex.intValue()));
 
-            changeTools(manageToken, claude).andExpect(status().isNoContent());
+            changeTools(manageToken, claude).andExpect(status().isNoContent())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
             mvc.perform(get(MANAGE).param("token", manageToken))
                     .andExpect(jsonPath("$.toolIds.length()").value(1))
                     .andExpect(jsonPath("$.toolIds[0]").value(claude.intValue()));
@@ -206,6 +207,7 @@ class SubscriptionApiTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_REQUEST_BODY"));
             mvc.perform(post(VERIFY)).andExpect(status().isBadRequest())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
         }
 
@@ -263,6 +265,12 @@ class SubscriptionApiTest {
                             .param("token", manageToken))
                     .andExpect(status().isBadRequest())
                     .andExpect(content().string(containsString("구독 가능한 툴을 한 개 이상 선택해 주세요.")));
+            mvc.perform(post(page).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                            .param("token", manageToken).param("toolIds", "invalid"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                    .andExpect(content().string(containsString("이전 화면으로 돌아가 도구를 다시 선택해 주세요.")));
             mvc.perform(post(page).contentType(MediaType.APPLICATION_FORM_URLENCODED)
                             .param("token", manageToken).param("toolIds", claude.toString()))
                     .andExpect(status().isOk())

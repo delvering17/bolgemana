@@ -24,36 +24,41 @@ class SubscriptionRegistration {
 
     private final SubscriberRepository subscribers;
     private final SubscriberToolSelection toolSelection;
-    private final VerificationMailer mailer;
     private final SubscriptionProperties properties;
     private final TransactionTemplate transactions;
+    private final VerificationMailer mailer;
 
     SubscriptionRegistration(SubscriberRepository subscribers, SubscriberToolSelection toolSelection,
-                             VerificationMailer mailer, SubscriptionProperties properties, TransactionTemplate transactions) {
+                             SubscriptionProperties properties, TransactionTemplate transactions, VerificationMailer mailer) {
         this.subscribers = subscribers;
         this.toolSelection = toolSelection;
-        this.mailer = mailer;
         this.properties = properties;
         this.transactions = transactions;
+        this.mailer = mailer;
     }
 
     @Transactional(propagation = Propagation.NEVER)
     public void subscribe(String email, List<Long> toolIds) {
         String normalizedEmail = email.toLowerCase(Locale.ROOT);
-        String verifyToken = SubscriptionTokens.generate();
-        Duration ttl = verificationTtl();
-
-        try {
-            transactions.executeWithoutResult(status -> register(normalizedEmail, toolIds, verifyToken, ttl));
-        } catch (DuplicateKeyException | ConcurrencyFailureException e) {
-            throw new SubscriptionException(SubscriptionError.SUBSCRIPTION_CONFLICT, e);
-        }
-
+        String verifyToken = registerPendingSubscription(normalizedEmail, toolIds);
         try {
             mailer.send(normalizedEmail, verifyToken);
         } catch (MailException e) {
             throw new SubscriptionException(SubscriptionError.VERIFICATION_EMAIL_FAILED, e);
         }
+    }
+
+    private String registerPendingSubscription(String email, List<Long> toolIds) {
+        String verifyToken = SubscriptionTokens.generate();
+        Duration ttl = verificationTtl();
+
+        try {
+            transactions.executeWithoutResult(status -> register(email, toolIds, verifyToken, ttl));
+        } catch (DuplicateKeyException | ConcurrencyFailureException e) {
+            throw new SubscriptionException(SubscriptionError.SUBSCRIPTION_CONFLICT, e);
+        }
+
+        return verifyToken;
     }
 
     private void register(String email, List<Long> toolIds, String verifyToken, Duration ttl) {
@@ -68,18 +73,6 @@ class SubscriptionRegistration {
         subscriber.requestVerification(SubscriptionTokens.hash(verifyToken), issuedAt.plus(ttl), issuedAt);
         subscribers.save(subscriber);
         toolSelection.replace(subscriber.getId(), selection);
-    }
-
-    @Transactional
-    public void verify(String token) {
-        String tokenHash = SubscriptionTokens.hash(SubscriptionTokens.requireValid(token));
-        Subscriber subscriber = subscribers.findByVerifyTokenForUpdate(tokenHash)
-                .orElseThrow(() -> new SubscriptionException(SubscriptionError.INVALID_VERIFICATION_TOKEN));
-        LocalDateTime now = KoreanTime.now();
-        if (!subscriber.isVerificationValidAt(now)) {
-            throw new SubscriptionException(SubscriptionError.EXPIRED_VERIFICATION_TOKEN);
-        }
-        subscriber.verify(now);
     }
 
     private Duration verificationTtl() {

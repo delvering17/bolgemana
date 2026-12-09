@@ -7,11 +7,14 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
-import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+
+import static com.bolgemana.api.subscription.SubscriptionResponses.TOKEN_ACTION_NO_CONTENT;
+import static com.bolgemana.api.subscription.SubscriptionResponses.noStoreResponse;
 
 @RestController
 @RequestMapping("/api/subscriptions")
@@ -19,10 +22,13 @@ class SubscriptionController {
 
     private final SubscriptionService service;
     private final SubscriptionRegistration registration;
+    private final SubscriptionVerification verification;
 
-    SubscriptionController(SubscriptionService service, SubscriptionRegistration registration) {
+    SubscriptionController(SubscriptionService service, SubscriptionRegistration registration,
+                           SubscriptionVerification verification) {
         this.service = service;
         this.registration = registration;
+        this.verification = verification;
     }
 
     @PostMapping
@@ -33,25 +39,25 @@ class SubscriptionController {
 
     @PostMapping("/verify")
     ResponseEntity<Void> verify(@RequestParam("token") String token) {
-        registration.verify(token);
-        return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+        verification.verify(token);
+        return TOKEN_ACTION_NO_CONTENT;
     }
 
     @GetMapping("/manage")
     ResponseEntity<SubscriptionService.SubscriptionSettings> findSettings(@RequestParam("token") String token) {
-        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(service.findSettings(token));
+        return noStoreResponse(HttpStatus.OK).body(service.findSettings(token));
     }
 
     @PutMapping("/manage")
     ResponseEntity<Void> changeSelection(@RequestParam("token") String token, @Valid @RequestBody ToolSelection request) {
         service.changeSelection(token, request.toolIds());
-        return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+        return TOKEN_ACTION_NO_CONTENT;
     }
 
     @PostMapping("/unsubscribe")
     ResponseEntity<Void> unsubscribe(@RequestParam("token") String token) {
         service.unsubscribe(token);
-        return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+        return TOKEN_ACTION_NO_CONTENT;
     }
 
     record SubscribeRequest(
