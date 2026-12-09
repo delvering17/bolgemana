@@ -1,7 +1,7 @@
 package com.bolgemana.collector.application.collector.dto;
 
-import com.bolgemana.collector.support.util.HashUtils;
 import com.bolgemana.domain.RawUpdate;
+import com.bolgemana.support.hash.Sha256;
 
 import java.time.LocalDateTime;
 
@@ -17,7 +17,7 @@ public record CollectedUpdate(
         return RawUpdate.create(
                 toolId,
                 externalId(),
-                HashUtils.sha256(title(), body()),
+                contentHash(),
                 title(),
                 releaseVersion(),
                 body(),
@@ -25,5 +25,14 @@ public record CollectedUpdate(
                 publishedAt(),
                 collectedAt
         );
+    }
+
+    private String contentHash() {
+        String content = trimmedOrEmpty(title) + "\n" + trimmedOrEmpty(body);
+        return Sha256.hexOfUtf8(content);
+    }
+
+    private static String trimmedOrEmpty(String value) {
+        return value == null ? "" : value.trim();
     }
 }
