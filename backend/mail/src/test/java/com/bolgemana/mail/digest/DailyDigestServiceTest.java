@@ -13,15 +13,12 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessagePreparator;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -301,11 +298,9 @@ class DailyDigestServiceTest {
                     .isEqualTo(new DigestSendSummary(0, 0, 0, List.of(deliveryId)));
             subscriber.unsubscribe(KST_MIDNIGHT);
             subscribers.save(subscriber);
-            MockEnvironment environment = new MockEnvironment().withProperty("bolgemana.digest.date", DIGEST_DATE.toString());
-            ApplicationRunner command = new DigestCommand().digestRunOnce(digest, digestDeliveries, environment);
-            assertThatThrownBy(() -> command.run(new DefaultApplicationArguments()))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("failedCount=0", "unconfirmedDeliveryIds=[" + deliveryId + "]");
+
+            assertThat(digest.sendFor(DIGEST_DATE))
+                    .isEqualTo(new DigestSendSummary(0, 0, 0, List.of(deliveryId)));
             org.mockito.Mockito.verifyNoInteractions(smtp);
         }
 

@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Service
-class DigestDeliveries {
+public class DigestDeliveries {
 
     private final SubscriberRepository subscribers;
     private final DailyMailDeliveryRepository deliveries;
@@ -29,7 +29,7 @@ class DigestDeliveries {
     }
 
     @Transactional
-    public Optional<Reservation> reserve(Long subscriberId, LocalDate date) {
+    Optional<Reservation> reserve(Long subscriberId, LocalDate date) {
         Subscriber subscriber = subscribers.findByIdForUpdate(subscriberId).orElse(null);
         if (subscriber == null || subscriber.getStatus() != SubscriberStatus.ACTIVE) {
             return Optional.empty();
@@ -56,7 +56,7 @@ class DigestDeliveries {
     }
 
     @Transactional
-    public Optional<DigestEmail> startSending(Long subscriberId, Long deliveryId) {
+    Optional<DigestEmail> startSending(Long subscriberId, Long deliveryId) {
         Subscriber subscriber = subscribers.findByIdForUpdate(subscriberId).orElse(null);
         if (subscriber == null || subscriber.getStatus() != SubscriberStatus.ACTIVE) {
             return Optional.empty();
@@ -67,26 +67,25 @@ class DigestDeliveries {
             return Optional.empty();
         }
 
-        // 예약 이후 바뀐 구독 설정을 반영한 본문과 발송 이력을 함께 확정한다.
-        DigestContent content = contentReader.read(subscriberId, delivery.getDigestDate());
-        if (content.isEmpty() || !delivery.startSending(content.summaryIds())) {
+        DigestContent currentContent = contentReader.read(subscriberId, delivery.getDigestDate());
+        if (currentContent.isEmpty() || !delivery.startSending(currentContent.summaryIds())) {
             return Optional.empty();
         }
-        return Optional.of(new DigestEmail(deliveryId, subscriber.getEmail(), subscriber.getManageToken(), content));
+        return Optional.of(new DigestEmail(deliveryId, subscriber.getEmail(), subscriber.getManageToken(), currentContent));
     }
 
     @Transactional
-    public void sent(Long id) {
+    void sent(Long id) {
         deliveryForUpdate(id).sent(KoreanTime.now());
     }
 
     @Transactional
-    public void failed(Long id, String reason) {
+    void failed(Long id, String reason) {
         deliveryForUpdate(id).failed(reason);
     }
 
     @Transactional(readOnly = true)
-    public List<Long> findUnconfirmedIds(LocalDate date) {
+    List<Long> findUnconfirmedIds(LocalDate date) {
         return deliveries.findUnconfirmedIds(date);
     }
 

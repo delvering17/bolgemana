@@ -31,10 +31,6 @@ class DigestMail {
                 "unsubscribeUrl", links.unsubscribe(manageToken)));
     }
 
-    void send(MimeMessagePreparator message) {
-        mail.send(message);
-    }
-
     record ToolSection(String toolName, List<UpdateEntry> entries) {
 
         static ToolSection from(DigestToolUpdates toolUpdates) {

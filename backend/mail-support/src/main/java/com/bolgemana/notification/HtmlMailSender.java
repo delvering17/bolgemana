@@ -25,7 +25,7 @@ public class HtmlMailSender {
     }
 
     public void send(String email, String subject, String template, Map<String, Object> variables) {
-        send(prepare(email, subject, template, variables));
+        mailSender.send(prepare(email, subject, template, variables));
     }
 
     public MimeMessagePreparator prepare(String email, String subject, String template, Map<String, Object> variables) {
@@ -37,9 +37,5 @@ public class HtmlMailSender {
             helper.setSubject(subject);
             helper.setText(html, true);
         };
-    }
-
-    public void send(MimeMessagePreparator message) {
-        mailSender.send(message);
     }
 }

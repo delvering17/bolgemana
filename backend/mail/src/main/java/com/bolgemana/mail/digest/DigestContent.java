@@ -6,10 +6,6 @@ import java.util.List;
 
 record DigestContent(List<DigestToolUpdates> toolUpdates) {
 
-    DigestContent {
-        toolUpdates = List.copyOf(toolUpdates);
-    }
-
     boolean isEmpty() {
         return toolUpdates.isEmpty();
     }

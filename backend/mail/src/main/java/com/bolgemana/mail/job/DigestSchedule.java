@@ -1,5 +1,6 @@
-package com.bolgemana.mail.digest;
+package com.bolgemana.mail.job;
 
+import com.bolgemana.mail.digest.DailyDigestService;
 import com.bolgemana.time.DigestCalendar;
 import com.bolgemana.time.KoreanTime;
 import org.slf4j.Logger;
@@ -24,6 +25,6 @@ class DigestSchedule {
 
     @Scheduled(cron = DigestCalendar.CRON_PROPERTY, zone = KoreanTime.ZONE_NAME)
     void sendDailyDigest() {
-        log.info("[다이제스트] 발송 결과 {}", digest.sendToday());
+        log.info("[다이제스트] 발송 결과 {}", digest.sendFor(KoreanTime.today()));
     }
 }

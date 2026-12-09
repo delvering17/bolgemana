@@ -1,5 +1,9 @@
-package com.bolgemana.mail.digest;
+package com.bolgemana.mail.job;
 
+import com.bolgemana.mail.digest.DailyDigestService;
+import com.bolgemana.mail.digest.DigestDeliveries;
+import com.bolgemana.mail.digest.DigestSendSummary;
+import com.bolgemana.time.KoreanTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
@@ -26,8 +30,9 @@ class DigestCommand {
                 log.info("[다이제스트] 확인된 SMTP 결과 반영 deliveryId={}, delivered={}", deliveryId, delivered);
                 return;
             }
-            String date = environment.getProperty("bolgemana.digest.date");
-            DigestSendSummary sendSummary = date == null ? digest.sendToday() : digest.sendFor(LocalDate.parse(date));
+            String dateOption = environment.getProperty("bolgemana.digest.date");
+            LocalDate date = dateOption == null ? KoreanTime.today() : LocalDate.parse(dateOption);
+            DigestSendSummary sendSummary = digest.sendFor(date);
             log.info("[다이제스트] 발송 결과 {}", sendSummary);
             if (sendSummary.requiresAttention()) {
                 throw new IllegalStateException("다이제스트 발송 처리 확인 필요 failedCount=%d, unconfirmedDeliveryIds=%s"

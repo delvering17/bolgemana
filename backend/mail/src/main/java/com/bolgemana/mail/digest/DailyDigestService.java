@@ -3,7 +3,6 @@ package com.bolgemana.mail.digest;
 import com.bolgemana.mail.digest.DigestDeliveries.Reservation;
 import com.bolgemana.mail.digest.DigestDeliveries.DigestEmail;
 import com.bolgemana.mail.digest.DigestDeliveryException.Stage;
-import com.bolgemana.time.KoreanTime;
 import org.eclipse.angus.mail.util.MailConnectException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,6 +10,7 @@ import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailParseException;
 import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.MailSendException;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessagePreparator;
 import org.springframework.stereotype.Service;
 
@@ -19,22 +19,21 @@ import java.util.List;
 import java.util.Optional;
 
 @Service
-class DailyDigestService {
+public class DailyDigestService {
 
     private static final Logger log = LoggerFactory.getLogger(DailyDigestService.class);
 
     private final DigestContentReader contentReader;
     private final DigestDeliveries deliveries;
-    private final DigestMail mail;
+    private final DigestMail digestMail;
+    private final JavaMailSender smtp;
 
-    DailyDigestService(DigestContentReader contentReader, DigestDeliveries deliveries, DigestMail mail) {
+    DailyDigestService(DigestContentReader contentReader, DigestDeliveries deliveries, DigestMail digestMail,
+                       JavaMailSender smtp) {
         this.contentReader = contentReader;
         this.deliveries = deliveries;
-        this.mail = mail;
-    }
-
-    public DigestSendSummary sendToday() {
-        return sendFor(KoreanTime.today());
+        this.digestMail = digestMail;
+        this.smtp = smtp;
     }
 
     public DigestSendSummary sendFor(LocalDate date) {
@@ -51,12 +50,14 @@ class DailyDigestService {
                 if (reservation.awaitingConfirmation()) {
                     continue;
                 }
-                Optional<DigestEmail> email = deliveries.startSending(subscriberId, reservation.deliveryId());
-                if (email.isEmpty()) {
+                Optional<DigestEmail> emailToSend = deliveries.startSending(subscriberId, reservation.deliveryId());
+                if (emailToSend.isEmpty()) {
                     skipped++;
                     continue;
                 }
-                sendEmail(email.orElseThrow(), date);
+                DigestEmail email = emailToSend.orElseThrow();
+                submitToSmtp(email, date);
+                recordSent(email.deliveryId());
                 sent++;
             } catch (DigestDeliveryException e) {
                 if (e.stage() != Stage.SMTP_CONFIRMATION) {
@@ -76,17 +77,17 @@ class DailyDigestService {
         return new DigestSendSummary(sent, skipped, failed, unconfirmedIds);
     }
 
-    private void sendEmail(DigestEmail email, LocalDate date) {
+    private void submitToSmtp(DigestEmail email, LocalDate date) {
         Long deliveryId = email.deliveryId();
         MimeMessagePreparator message;
         try {
-            message = mail.prepare(date, email.recipient(), email.manageToken(), email.content().toolUpdates());
+            message = digestMail.prepare(date, email.recipient(), email.manageToken(), email.content().toolUpdates());
         } catch (RuntimeException e) {
             throw recordFailure(deliveryId, Stage.MESSAGE_PREPARATION, e);
         }
 
         try {
-            mail.send(message);
+            smtp.send(message);
         } catch (MailParseException | MailPreparationException e) {
             throw recordFailure(deliveryId, Stage.MESSAGE_PREPARATION, e);
         } catch (MailAuthenticationException e) {
@@ -98,7 +99,9 @@ class DailyDigestService {
             // SMTP는 메시지를 수락한 뒤에도 연결 종료 과정에서 예외를 반환할 수 있다.
             throw new DigestDeliveryException(deliveryId, Stage.SMTP_CONFIRMATION, e);
         }
+    }
 
+    private void recordSent(Long deliveryId) {
         try {
             deliveries.sent(deliveryId);
         } catch (RuntimeException e) {
